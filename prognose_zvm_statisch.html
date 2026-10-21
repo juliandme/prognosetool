@@ -1,0 +1,949 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Prognose Zielpfad</title>
+<script src="xlsx.full.min.js"></script>
+<script src="plotly.min.js"></script>
+<style>
+:root { --plan:#0F766E; --ziel:#64748B; --min:#B45309; --ist:#1D4ED8; --warn:#DC2626; --ok:#047857; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #F3F5F9; color: #0F172A; font-family: "Segoe UI", Arial, sans-serif; }
+.app { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 100vh; }
+aside { background: #fff; border-right: 1px solid #E2E8F0; padding: 18px; position: sticky; top: 0;
+        height: 100vh; overflow: auto; }
+main { padding: 22px 26px; min-width: 0; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; }
+  aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid #E2E8F0; }
+  main { padding: 16px; }
+}
+.marke { font-weight: 700; font-size: 1.1rem; margin-bottom: 12px; }
+label { display: block; font-size: .9rem; margin: 10px 0; }
+input[type=number], input[type=text], select {
+  width: 100%; padding: 6px 8px; border: 1px solid #CBD5E1; border-radius: 8px;
+  font: inherit; background: #fff; color: #000; }
+input[type=file] { margin-top: 6px; font-size: .85rem; }
+.klein { font-size: .8rem; color: #64748B; }
+details { margin: 12px 0; }
+summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.hero { background: linear-gradient(120deg, #0F766E 0%, #134E4A 100%); color: #fff; border-radius: 18px;
+        padding: 22px 28px; margin-bottom: 18px; box-shadow: 0 6px 20px rgba(15,118,110,.25);
+        display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.hero h1 { color: #fff; margin: 0; font-size: 1.75rem; }
+.hero p { margin: 6px 0 0; opacity: .92; font-size: .97rem; }
+.hero img { max-width: 160px; height: auto; background: #fff; border-radius: 10px; padding: 6px; }
+h2 { color: #0F172A; letter-spacing: -.01em; margin: 18px 0 8px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.tabbtn { padding: 9px 16px; border: 1px solid #CBD5E1; background: #fff; border-radius: 10px;
+          cursor: pointer; font: inherit; color: #0F172A; }
+.tabbtn.aktiv { background: #0F766E; border-color: #0F766E; color: #fff; }
+.tab { display: none; }
+.tab.aktiv { display: block; }
+.kpi { background: #fff; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px;
+       box-shadow: 0 1px 3px rgba(15,23,42,.08); border-left: 5px solid var(--accent, #0F766E); }
+.kpi .lab { font-size: .74rem; color: #64748B; text-transform: uppercase; letter-spacing: .05em; }
+.kpi .val { font-size: 1.55rem; font-weight: 700; margin: 4px 0; color: #0F172A; }
+.kpi .sub { font-size: .84rem; color: #475569; }
+.hinweis { background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 12px; padding: 12px 16px;
+           color: #78350F; font-size: .9rem; margin: 12px 0; }
+.abstand { height: 1.5rem; }
+.tabellenbox { overflow-x: auto; }
+table.zvm { width: 100%; border-collapse: collapse; font-size: .85rem; margin-bottom: 10px;
+            background: #fff; color: #000; }
+table.zvm th, table.zvm td { border: 1px solid #D1D5DB; padding: 6px 10px; text-align: right; }
+table.zvm th { background: #F8FAFC; font-weight: 600; }
+table.zvm td:first-child, table.zvm th:first-child { text-align: left; }
+table.daten { width: 100%; border-collapse: collapse; font-size: .85rem; background: #fff; color: #000;
+              margin-bottom: 14px; }
+table.daten th, table.daten td { border: 1px solid #E2E8F0; padding: 6px 8px; text-align: right; white-space: nowrap; }
+table.daten th { background: #F8FAFC; }
+table.daten td:first-child, table.daten th:first-child { text-align: left; }
+td.rot { color: #DC2626 !important; font-weight: 600; }
+table.mass { width: 100%; border-collapse: collapse; font-size: .84rem; background: #fff; color: #000; }
+table.mass th, table.mass td { border-bottom: 1px solid #E2E8F0; padding: 4px 6px; text-align: left; vertical-align: middle; }
+table.mass th { background: #F8FAFC; white-space: nowrap; }
+table.mass input[type=text], table.mass input[type=number], table.mass select { min-width: 70px; padding: 3px 4px; font-size: .84rem; }
+table.mass td.name input { min-width: 220px; }
+.knoepfe { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.knopf { padding: 8px 14px; border: 1px solid #0F766E; background: #fff; color: #0F766E; border-radius: 8px;
+         cursor: pointer; font: inherit; }
+.knopf.primaer { background: #0F766E; color: #fff; }
+.chart { width: 100%; margin-bottom: 12px; min-height: 40px; }
+.metriken { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0; }
+.metrik { background: #fff; border-radius: 12px; padding: 12px 16px; min-width: 200px;
+          box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+.metrik .lab { font-size: .74rem; color: #64748B; text-transform: uppercase; }
+.metrik .val { font-size: 1.3rem; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="marke">Prognose Zielpfad</div>
+    <label>Excel-Datei (ZVM-Export oder Zielvereinbarung)
+      <input type="file" id="datei" accept=".xlsx">
+    </label>
+    <p class="klein">Die Datei wird nur in diesem Browser gelesen. Sie wird nicht hochgeladen.</p>
+    <div id="einstellungen"></div>
+  </aside>
+  <main>
+    <div id="meldung"></div>
+    <div id="startseite">
+      <div class="hinweis">Bitte links die Excel-Datei hochladen (ZVM-Export oder Zielvereinbarung).
+        Die Datei bleibt auf diesem Rechner.</div>
+    </div>
+    <div id="kopf"></div>
+    <div id="inhalt" style="display:none">
+      <nav class="tabs">
+        <button class="tabbtn aktiv" data-tab="ziel">Zielgrossen</button>
+        <button class="tabbtn" data-tab="ueb">Übersicht</button>
+        <button class="tabbtn" data-tab="mass">Massnahmen</button>
+        <button class="tabbtn" data-tab="ber">Berechnung</button>
+      </nav>
+      <section class="tab aktiv" id="tab-ziel"></section>
+      <section class="tab" id="tab-ueb"></section>
+      <section class="tab" id="tab-mass"></section>
+      <section class="tab" id="tab-ber"></section>
+    </div>
+  </main>
+</div>
+
+<script>
+/* LOGIK-START */
+// ---------------------------------------------------------------------------
+// Grundeinstellungen (Werte aus der Prognosedatei V2.1)
+// ---------------------------------------------------------------------------
+const LAUFZEIT = 10, MAX_FOLGEJAHRE = 2, MAX_ANTEIL_JAHRE = 0.5, DEFAULT_START = 2024;
+const DEFAULT_CO2_BASIS = 902543.03, DEFAULT_GEV_BASIS = 11988202.0;
+const DEFAULT_MIN_START = 100.0, DEFAULT_MIN_REDUKTION = 2.25, DEFAULT_PREIS = 125.0, DEFAULT_ZP_START = 100.0;
+const DEFAULT_ZP_CO2 = {2024: 99.9, 2025: 99.8, 2026: 99.7, 2027: 99.6, 2028: 99.5,
+                        2029: 97.93, 2030: 96.36, 2031: 94.79, 2032: 93.22, 2033: 91.65};
+const DEFAULT_ZP_GEV = {2024: 100.2, 2025: 100.4, 2026: 100.6, 2027: 100.8, 2028: 101.0,
+                        2029: 102.27, 2030: 103.54, 2031: 104.81, 2032: 106.08, 2033: 107.36};
+
+// Spaltenzuordnung: wie im Python-Skript (ZVM-Export und Zielvereinbarung)
+const MASS_SPEC = {
+  nr: {exact: ["Nr."]},
+  name: {exact: ["Massnahme"]},
+  kategorie: {exact: ["Kategorie"]},
+  paket: {exact: ["Paket"]},
+  spezial: {exact: ["Spezielle Massnahme"]},
+  start: {contains: ["start massnahmenwirkung"]},
+  ende: {contains: ["ende massnahmenwirkung"]},
+  invest: {contains: ["investitionskosten"]},
+  co2: [{contains: ["co2", "emissionswirkung gesamt"]}, {contains: ["co2-emissionswirkung"]}],
+  energie: [{contains: ["wirkung gesamt pro jahr (gewichtet)"]},
+            {contains: ["energiewirkung", "gewichtet"], excludes: ["ungewichtet"]}],
+  energie_u: [{contains: ["wirkung gesamt pro jahr (ungewichtet)"]},
+              {contains: ["energiewirkung", "ungewichtet"]}],
+  wirtsch: {exact: ["Wirtschaftlichkeit"]},
+  shortlist: {exact: ["für Shortlist"]},
+  monjahr: {exact: ["Monitoringjahr"]},
+};
+const MASS_PFLICHT = ["name", "start", "co2", "energie", "shortlist"];
+const ZIEL_SPEC = {
+  co2: {contains: ["treibhausgaseffizienz", "aktuell"], excludes: ["zielerreichung"]},
+  gev: {contains: ["gesamtenergieeffizienz", "aktuell"], excludes: ["zielerreichung"]},
+  jahr: {exact: ["Monitoringjahr"]},
+  zvv: {exact: ["Zielvereinbarung"]},
+  firma: {exact: ["Unternehmen"]},
+};
+const ZIEL_PFLICHT = ["co2", "gev", "jahr", "zvv"];
+const ZV_SPEC = {
+  firma: {exact: ["Unternehmen"]},
+  zvv: {exact: ["Zielvereinbarung"]},
+  start: {exact: ["Startjahr"]},
+  ende: {exact: ["Letztes Jahr"]},
+  gev: {contains: ["ausgangswert", "hgt"]},
+  co2: {contains: ["ausgangswert", "co2-emissionen"]},
+};
+const ZV_PFLICHT = ["gev", "co2", "start"];
+const ZV_ZIEL_SPEC = {
+  jahr: {exact: ["Jahr"]},
+  gev: {contains: ["gesamtenergieeffizienz", "ziel"], excludes: ["geplant"]},
+  co2: {contains: ["treibhausgaseffizienz", "ziel"], excludes: ["geplant"]},
+};
+
+// ---------------------------------------------------------------------------
+// Hilfsfunktionen
+// ---------------------------------------------------------------------------
+function norm(t) {
+  return String(t).replace(/\n/g, " ").replace(/₂/g, "2").replace(/\s+/g, " ").trim().toLowerCase();
+}
+function txt(v) { return v == null ? "" : String(v).trim(); }
+function zahl(v) {
+  if (v == null || v === "") return NaN;
+  const n = typeof v === "number" ? v : Number(String(v).trim());
+  return Number.isFinite(n) ? n : NaN;
+}
+function zahlOder0(v) { const n = zahl(v); return Number.isFinite(n) ? n : 0; }
+function get(z, col) { return col == null ? null : z[col]; }
+function fin(v, vorschlag) { return Number.isFinite(v) ? v : vorschlag; }
+function findCol(keys, regel) {
+  if (regel.exact) {
+    for (const e of regel.exact) {
+      const ziel = norm(e);
+      for (const k of keys) if (norm(k) === ziel) return k;
+    }
+  }
+  if (regel.contains) {
+    for (const k of keys) {
+      const n = norm(k);
+      if (regel.contains.every(p => n.includes(p)) && !(regel.excludes || []).some(x => n.includes(x))) return k;
+    }
+  }
+  return null;
+}
+function mapCols(keys, spec) {
+  const out = {};
+  for (const key of Object.keys(spec)) {
+    const regeln = Array.isArray(spec[key]) ? spec[key] : [spec[key]];
+    out[key] = null;
+    for (const r of regeln) {
+      const g = findCol(keys, r);
+      if (g != null) { out[key] = g; break; }
+    }
+  }
+  return out;
+}
+function fmt(v, dec = 0, suffix = "") {
+  if (v == null || !Number.isFinite(v)) return "-";
+  const [i, d] = Math.abs(v).toFixed(dec).split(".");
+  const gruppiert = i.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+  return (v < 0 ? "-" : "") + gruppiert + (d ? "." + d : "") + suffix;
+}
+
+// ---------------------------------------------------------------------------
+// Export einlesen (ZVM-Export oder Zielvereinbarung)
+// ---------------------------------------------------------------------------
+function massnahmenZeilen(zeilen, mp) {
+  let m = zeilen.map(z => {
+    const spez = txt(get(z, mp.spezial)).toLowerCase();
+    return {
+      nr: zahl(get(z, mp.nr)),
+      name: txt(get(z, mp.name)),
+      kategorie: txt(get(z, mp.kategorie)),
+      paket: txt(get(z, mp.paket)),
+      spezial: spez === "" ? "nein" : spez,
+      start: zahl(get(z, mp.start)),
+      ende: zahl(get(z, mp.ende)),
+      invest: zahl(get(z, mp.invest)),
+      co2: zahlOder0(get(z, mp.co2)),
+      energie: zahlOder0(get(z, mp.energie)),
+      energieU: zahlOder0(get(z, mp.energie_u)),
+      wirtsch: txt(get(z, mp.wirtsch)),
+      shortlist: txt(get(z, mp.shortlist)).toLowerCase() === "ja",
+      monjahr: zahl(get(z, mp.monjahr)),
+      umsetzen: false,
+    };
+  }).filter(r => r.name !== "");
+  const mj = m.map(r => r.monjahr).filter(Number.isFinite);
+  if (mj.length) {
+    const max = Math.max(...mj);
+    m = m.filter(r => r.monjahr === max);
+  }
+  return m;
+}
+
+function lade(bytes) {
+  const wb = XLSX.read(bytes, {type: "array"});
+  const blaetter = wb.SheetNames.map(name => {
+    const zeilen = XLSX.utils.sheet_to_json(wb.Sheets[name], {defval: null});
+    return {name, zeilen, keys: zeilen.length ? Object.keys(zeilen[0]) : []};
+  });
+
+  const massKand = [];
+  for (const b of blaetter) {
+    const mp = mapCols(b.keys, MASS_SPEC);
+    if (MASS_PFLICHT.every(k => mp[k] != null)) {
+      massKand.push({prio: norm(b.name) === "massnahmen" ? 0 : 1, b, mp});
+    }
+  }
+  if (!massKand.length) {
+    throw new Error("Kein Massnahmen-Blatt gefunden (Spalten 'Massnahme', 'Start Massnahmenwirkung', "
+                    + "'Wirtschaftlichkeit' usw. fehlen).");
+  }
+  massKand.sort((x, y) => (x.prio - y.prio) || (x.b.name < y.b.name ? -1 : x.b.name > y.b.name ? 1 : 0));
+  const massB = massKand[0];
+
+  const zielKand = [];
+  for (const b of blaetter) {
+    const zp = mapCols(b.keys, ZIEL_SPEC);
+    if (ZIEL_PFLICHT.every(k => zp[k] != null)) zielKand.push({b, zp});
+  }
+  const zvKand = [];
+  for (const b of blaetter) {
+    const zv = mapCols(b.keys, ZV_SPEC);
+    if (ZV_PFLICHT.every(k => zv[k] != null)) zvKand.push({b, zv});
+  }
+
+  if (!zielKand.length && zvKand.length) return ladeZielvereinbarung(blaetter, massB, zvKand[0]);
+  if (!zielKand.length) {
+    throw new Error("Weder ein Blatt mit den Effizienz-Werten (ZVM-Export) noch die Ausgangswerte "
+                    + "der Zielvereinbarung gefunden.");
+  }
+
+  const {b: zielB, zp} = zielKand[0];
+  const massnahmen = massnahmenZeilen(massB.b.zeilen, massB.mp);
+  if (!massnahmen.length) throw new Error("Das Massnahmen-Blatt enthält keine Massnahmen.");
+
+  const jahre = zielB.zeilen
+    .map(z => ({z, j: zahl(get(z, zp.jahr))}))
+    .filter(x => Number.isFinite(x.j))
+    .sort((a, b) => a.j - b.j);
+  if (!jahre.length) throw new Error("Keine Zeile mit Monitoringjahr im Effizienz-Blatt gefunden.");
+  const letzte = jahre[jahre.length - 1];
+  const z = letzte.z;
+
+  const info = {
+    unternehmen: zp.firma ? txt(get(z, zp.firma)) : "",
+    zielvereinbarung: txt(get(z, zp.zvv)),
+    monitoringjahr: Math.trunc(letzte.j),
+    co2_ist: zahl(get(z, zp.co2)),
+    gev_ist: zahl(get(z, zp.gev)),
+  };
+  return {
+    massnahmen, info, zielpfadCo2: null, zielpfadGev: null, zvm: true,
+    blaetter: {Massnahmen: massB.b.name, Effizienz: zielB.name},
+    spalten: {Massnahmen: massB.mp, Effizienz: zp},
+  };
+}
+
+function ladeZielvereinbarung(blaetter, massB, zvTreffer) {
+  const zvB = zvTreffer.b, zv = zvTreffer.zv;
+  if (!zvB.zeilen.length) throw new Error("Das Blatt 'Zielvereinbarung' ist leer.");
+  const zeile = zvB.zeilen[0];
+  const massnahmen = massnahmenZeilen(massB.b.zeilen, massB.mp);
+  if (!massnahmen.length) throw new Error("Das Massnahmen-Blatt enthält keine Massnahmen.");
+
+  const info = {
+    unternehmen: zv.firma ? txt(get(zeile, zv.firma)) : "",
+    zielvereinbarung: zv.zvv ? txt(get(zeile, zv.zvv)) : "",
+    monitoringjahr: null,
+    co2_ist: NaN,
+    gev_ist: NaN,
+    startjahr: Math.trunc(zahl(get(zeile, zv.start))),
+    basis_gev: zahl(get(zeile, zv.gev)),
+    basis_co2: zahl(get(zeile, zv.co2)),
+  };
+
+  // Zielpfad je Jahr (Prozent) aus dem Zielpfad-Blatt, falls vorhanden
+  let zielpfadCo2 = null, zielpfadGev = null;
+  for (const b of blaetter) {
+    const zp2 = mapCols(b.keys, ZV_ZIEL_SPEC);
+    if (ZV_ZIEL_SPEC && Object.keys(ZV_ZIEL_SPEC).every(k => zp2[k] != null)) {
+      zielpfadCo2 = {};
+      zielpfadGev = {};
+      for (const z of b.zeilen) {
+        const j = zahl(get(z, zp2.jahr));
+        if (!Number.isFinite(j)) continue;
+        zielpfadCo2[Math.trunc(j)] = zahl(get(z, zp2.co2));
+        zielpfadGev[Math.trunc(j)] = zahl(get(z, zp2.gev));
+      }
+      break;
+    }
+  }
+  return {
+    massnahmen, info, zielpfadCo2, zielpfadGev, zvm: false,
+    blaetter: {Massnahmen: massB.b.name, Zielvereinbarung: zvB.name},
+    spalten: {Massnahmen: massB.mp, Zielvereinbarung: zv},
+  };
+}
+
+// Verhältnis ungewichtet/gewichtet je Massnahme (Nr.), damit die ungewichtete Wirkung
+// bei geänderten Energiewerten mitgeht
+function ratioAusOriginal(orig) {
+  const ratio = new Map();
+  for (const r of orig) {
+    if (r.energie > 0 && Number.isFinite(r.nr)) ratio.set(r.nr, r.energieU / r.energie);
+  }
+  return ratio;
+}
+function energieUFuer(r, ratio) {
+  const f = Number.isFinite(r.nr) && ratio.has(r.nr) ? ratio.get(r.nr) : 1.0;
+  return r.energie * f;
+}
+
+// ---------------------------------------------------------------------------
+// Berechnung (Logik der Prognosedatei)
+// ---------------------------------------------------------------------------
+function summe(rows, feld, sj) {
+  let s = 0;
+  for (const r of rows) {
+    if (!r.umsetzen || r.spezial !== "nein") continue;
+    if (sj !== undefined && !(r.start <= sj)) continue;
+    if (Number.isFinite(r[feld])) s += r[feld];
+  }
+  return s;
+}
+function spezialSumme(rows, feld) {
+  let s = 0;
+  for (const r of rows) {
+    if (r.umsetzen && r.spezial === "ja" && Number.isFinite(r[feld])) s += r[feld];
+  }
+  return s;
+}
+// form = 'rest':  (Basis - Wirkung) / Basis * 100  (CO2)
+// form = 'ratio': Basis / (Basis - Wirkung) * 100  (Energie)
+function prognose(rows, feld, basis, start, zielpfad, zpStart, istJahr, istWert, form) {
+  const zeilen = [];
+  for (let k = 0; k <= LAUFZEIT; k++) {
+    const sj = k === 0 ? start - 1 : start + k - 1;
+    const cum = summe(rows, feld, sj);
+    const rest = basis - cum;
+    let plan;
+    if (rest <= 0) plan = NaN;
+    else plan = form === "rest" ? rest / basis * 100 : basis / rest * 100;
+    const ziel = k === 0 ? zpStart : (zielpfad[start + k - 1] ?? NaN);
+    zeilen.push({
+      k, label: k === 0 ? `Beginn ${start}` : String(start + k - 1), stichjahr: sj,
+      kumuliert: cum, plan, ziel: Number.isFinite(ziel) ? ziel : NaN, ist: NaN,
+    });
+  }
+  if (istJahr != null) {
+    const idx = istJahr - start + 1;
+    if (idx >= 1 && idx <= LAUFZEIT && Number.isFinite(istWert)) zeilen[idx].ist = istWert;
+  }
+  return zeilen;
+}
+function co2Auswertung(df, basis, minStart, minRed, preis) {
+  let saldo = 0;
+  for (const r of df) {
+    r.minimum = minStart - minRed * r.k;
+    r.verfehlung = basis * (r.plan - r.minimum) / 100 / 1000;
+    if (r.k >= 1 && Number.isFinite(r.verfehlung)) saldo += r.verfehlung;
+  }
+  return {df, saldo, finanz: Math.max(saldo, 0) * preis};
+}
+function gevAuswertung(df) {
+  let folge = 0, maxFolge = 0, anzahl = 0;
+  for (const r of df) {
+    r.unter = r.plan < r.ziel ? 1 : 0;
+    folge = r.unter === 1 ? folge + 1 : 0;
+    r.folge = folge;
+    r.warn = r.unter === 1 ? r.plan : NaN;
+    maxFolge = Math.max(maxFolge, folge);
+    anzahl += r.unter;
+  }
+  const erfuellt = maxFolge <= MAX_FOLGEJAHRE && anzahl <= LAUFZEIT * MAX_ANTEIL_JAHRE;
+  return {df, status: {max_folge: maxFolge, anzahl, erfuellt}};
+}
+function summeRatio(basis, wirkung) {
+  const rest = basis - wirkung;
+  return rest > 0 ? basis / rest * 100 : NaN;
+}
+function summeRest(basis, wirkung) {
+  const rest = basis - wirkung;
+  return rest > 0 ? rest / basis * 100 : NaN;
+}
+function berechne(rows, s, info) {
+  const co2 = co2Auswertung(
+    prognose(rows, "co2", s.co2Basis, s.start, s.zpCo2, s.zpStart, info.monitoringjahr, info.co2_ist, "rest"),
+    s.co2Basis, s.minStart, s.minRed, s.preis);
+  const gev = gevAuswertung(
+    prognose(rows, "energie", s.gevBasis, s.start, s.zpGev, s.zpStart, info.monitoringjahr, info.gev_ist, "ratio"));
+  const co2Summe = summe(rows, "co2");
+  const gevSumme = summe(rows, "energie");
+  return {
+    co2Df: co2.df, co2Saldo: co2.saldo, co2Finanz: co2.finanz,
+    gevDf: gev.df, gevStatus: gev.status,
+    co2Summe, gevSumme,
+    gevUnbew: summe(rows, "energieU"),
+    gevSpezial: spezialSumme(rows, "energieU"),
+    co2Spezial: spezialSumme(rows, "co2"),
+    co2Zus: summeRest(s.co2Basis, co2Summe),
+    gevZus: summeRatio(s.gevBasis, gevSumme),
+    umgAnzahl: rows.filter(r => r.umsetzen && r.spezial === "nein").length,
+    investUmg: rows.filter(r => r.umsetzen && r.spezial === "nein")
+                   .reduce((a, r) => a + (Number.isFinite(r.invest) ? r.invest : 0), 0),
+  };
+}
+
+function kopieZielpfad(d, vorschlag) {
+  const quelle = d && Object.keys(d).length ? d : vorschlag;
+  const out = {};
+  for (const j of Object.keys(quelle)) out[j] = quelle[j];
+  return out;
+}
+/* LOGIK-ENDE */
+
+// ---------------------------------------------------------------------------
+// Oberfläche
+// ---------------------------------------------------------------------------
+const FARB = {plan: "#0F766E", ziel: "#64748B", min: "#B45309", ist: "#1D4ED8", warn: "#DC2626", ok: "#047857"};
+const SCHRIFT = "#000000";
+let S = null;            // Zustand (Datei, Einstellungen, Massnahmen)
+let aktivTab = "ziel";
+let charts = [];
+
+const $ = id => document.getElementById(id);
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[c]));
+}
+function zahlAusFeld(id) { const v = $(id).value; return v === "" ? NaN : Number(v); }
+
+function neueEinstellungen(d, name) {
+  const orig = d.massnahmen.map(r => ({...r}));
+  const st = {
+    name, daten: d, original: orig, ratioU: ratioAusOriginal(orig),
+    rows: [], mode: "shortlist",
+    start: fin(d.info.startjahr, DEFAULT_START),
+    co2Basis: fin(d.info.basis_co2, DEFAULT_CO2_BASIS),
+    gevBasis: fin(d.info.basis_gev, DEFAULT_GEV_BASIS),
+    zpStart: DEFAULT_ZP_START, minStart: DEFAULT_MIN_START, minRed: DEFAULT_MIN_REDUKTION, preis: DEFAULT_PREIS,
+    zpCo2: kopieZielpfad(d.zielpfadCo2, DEFAULT_ZP_CO2),
+    zpGev: kopieZielpfad(d.zielpfadGev, DEFAULT_ZP_GEV),
+  };
+  setzeModusIn(st, "shortlist");
+  const fehlt = [];
+  if (!Number.isFinite(d.info.basis_co2)) fehlt.push("Ausgangswert CO2");
+  if (!Number.isFinite(d.info.basis_gev)) fehlt.push("Ausgangswert Energie");
+  if (!d.zielpfadCo2 || !Object.keys(d.zielpfadCo2).length) fehlt.push("Zielpfad CO2");
+  if (!d.zielpfadGev || !Object.keys(d.zielpfadGev).length) fehlt.push("Zielpfad Energie");
+  st.fehlt = fehlt;
+  return st;
+}
+function setzeModusIn(st, modus) {
+  st.mode = modus;
+  st.rows = st.original.map(z => ({
+    ...z,
+    umsetzen: modus === "alle" ? true : modus === "keine" ? false : z.shortlist,
+  }));
+}
+
+function tabelleHtml(kopf, zeilen) {
+  return `<div class="tabellenbox"><table class="daten"><tr>${kopf.map(k => `<th>${esc(k)}</th>`).join("")}</tr>`
+       + zeilen.map(z => `<tr>${z.map((c, i) => `<td>${c}</td>`).join("")}</tr>`).join("")
+       + `</table></div>`;
+}
+function zvmHtml(zeilen) {
+  return zeilen.map(([kopf, werte]) =>
+    `<table class="zvm"><tr>${kopf.map(k => `<th>${esc(k)}</th>`).join("")}</tr>`
+    + `<tr>${werte.map(w => `<td>${esc(w)}</td>`).join("")}</tr></table>`).join("");
+}
+function serienHtml(df, zeilen, rot) {
+  const kopf = ["", ...df.map(r => r.label)];
+  const body = zeilen.map(([name, feld]) => {
+    const cells = df.map((r, i) => {
+      const istRot = rot && rot.name === name && rot.maske[i];
+      return `<td class="${istRot ? "rot" : ""}">${Number.isFinite(r[feld]) ? r[feld].toFixed(2) : "-"}</td>`;
+    }).join("");
+    return `<tr><td>${esc(name)}</td>${cells}</tr>`;
+  }).join("");
+  return `<div class="tabellenbox"><table class="daten"><tr>${kopf.map(k => `<th>${esc(k)}</th>`).join("")}</tr>${body}</table></div>`;
+}
+
+function zielpfadPlot(df, titel, jahr, mitMin, mitWarn) {
+  const x = df.map(r => r.label);
+  const traces = [{
+    x, y: df.map(r => r.ziel), name: "Zielpfad", mode: "lines+markers",
+    line: {color: FARB.ziel, width: 2, dash: "dash"}, marker: {size: 6},
+  }];
+  if (mitMin) traces.push({
+    x, y: df.map(r => r.minimum), name: "Mindestwert Verminderungsverpflichtung", mode: "lines",
+    line: {color: FARB.min, width: 2, dash: "dot"},
+  });
+  traces.push({
+    x, y: df.map(r => r.plan), name: "Geplanter Verlauf (laut Auswahl)", mode: "lines+markers",
+    line: {color: FARB.plan, width: 3.5}, marker: {size: 8},
+  });
+  if (df.some(r => Number.isFinite(r.ist))) traces.push({
+    x, y: df.map(r => r.ist), name: `Ist-Wert ${jahr ?? ""}`.trim(), mode: "markers",
+    marker: {symbol: "diamond", size: 15, color: FARB.ist, line: {color: "white", width: 2}},
+  });
+  if (mitWarn && df.some(r => Number.isFinite(r.warn))) traces.push({
+    x, y: df.map(r => r.warn), name: "Zielpfad unterschritten", mode: "markers",
+    marker: {symbol: "x", size: 13, color: FARB.warn, line: {width: 2}},
+  });
+  const layout = {
+    template: "plotly_white",
+    title: {text: titel, x: 0.01, font: {size: 18, color: SCHRIFT}},
+    height: 480, hovermode: "x unified",
+    hoverlabel: {bgcolor: "white", bordercolor: "#CBD5E1", font: {color: SCHRIFT, size: 13}, namelength: -1},
+    legend: {orientation: "h", yanchor: "bottom", y: -0.28, xanchor: "left", x: 0, font: {color: SCHRIFT, size: 13}},
+    margin: {l: 80, r: 20, t: 60, b: 10},
+    paper_bgcolor: "white", plot_bgcolor: "white",
+    font: {family: "Segoe UI, Arial, sans-serif", size: 13, color: SCHRIFT},
+    yaxis: {title: {text: "Effizienz [%]", standoff: 12, font: {color: SCHRIFT}}, automargin: true, tickfont: {color: SCHRIFT},
+            gridcolor: "#E5E7EB", ticksuffix: " %", linecolor: SCHRIFT},
+    xaxis: {showgrid: false, tickfont: {color: SCHRIFT}, linecolor: SCHRIFT},
+  };
+  return {traces, layout};
+}
+function diagramm(id, plot) { charts.push({id, ...plot}); return `<div class="chart" id="${id}"></div>`; }
+
+function kpi(label, value, sub = "", accent = FARB.plan) {
+  return `<div class="kpi" style="--accent:${accent}"><div class="lab">${esc(label)}</div>`
+       + `<div class="val">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`;
+}
+
+function kopfHtml(info, start) {
+  const teil = info.monitoringjahr != null ? `Monitoringjahr ${info.monitoringjahr}` : `Startjahr ${start}`;
+  return `<div class="hero"><div><h1>Prognose Zielpfad</h1>`
+       + `<p>${esc(info.unternehmen)} &middot; Zielvereinbarung ${esc(info.zielvereinbarung)} &middot; ${esc(teil)}</p></div>`
+       + `<img src="dm_logo.png" alt="DM Energieberatung AG" onerror="this.remove()"></div>`;
+}
+
+function tabZiel(R, info, S) {
+  const jahrTxt = info.monitoringjahr != null ? String(info.monitoringjahr) : "-";
+  const zv = info.zielvereinbarung;
+  const gevRot = {name: "geplanter Verlauf (bei Massnahmenumsetzung gem. Shortlist)", maske: R.gevDf.map(r => r.unter === 1)};
+  const co2Rot = {name: "geplanter Verlauf (bei Massnahmenumsetzung gem. Shortlist)", maske: R.co2Df.map(r => r.plan < r.minimum)};
+  const zeilenGev = [["Zielpfad", "ziel"],
+    ["geplanter Verlauf (bei Massnahmenumsetzung gem. Shortlist)", "plan"],
+    ["Massnahmenwirkung im Monitoringjahr", "ist"]];
+  const zeilenCo2 = [["Zielpfad", "ziel"],
+    ["geplanter Verlauf (bei Massnahmenumsetzung gem. Shortlist)", "plan"],
+    ["Massnahmenwirkung im Monitoringjahr", "ist"],
+    ["Mindestwert Verminderungsverpflichtung", "minimum"]];
+  const gevPlot = zielpfadPlot(R.gevDf, "Gesamtenergieeffizienz", info.monitoringjahr, false, true);
+  const co2Plot = zielpfadPlot(R.co2Df, "Treibhausgaseffizienz", info.monitoringjahr, true, false);
+  return `
+    <h2>Gesamtenergieeffizienz</h2>
+    ${zvmHtml([
+      [["", "Ausgangswert (GEV)", "Geplante Massnahmenwirkung (gewichtet)", "Geplante Energieeffizienz (GEV)"],
+       [zv, fmt(S.gevBasis, 0, " kWh"), fmt(R.gevSumme, 0, " kWh"), fmt(R.gevZus, 2, " %")]],
+      [["Monitoringjahr", "Wirkung anrechenbare Massnahmen", "Wirkung spezielle Massnahmen", "Energieeffizienz"],
+       [jahrTxt, fmt(R.gevUnbew, 0, " kWh"), fmt(R.gevSpezial, 0, " kWh"), fmt(info.gev_ist, 2, " %")]],
+    ])}
+    ${diagramm("ch-gev-z", gevPlot)}
+    ${serienHtml(R.gevDf, zeilenGev, gevRot)}
+    <h2>Treibhausgaseffizienz</h2>
+    ${zvmHtml([
+      [["", "Ausgangswert (CO2-Emissionen)", "Geplante CO2-Emissionswirkung", "Geplante Treibhausgaseffizienz"],
+       [zv, fmt(S.co2Basis, 0, " kgCO2"), fmt(R.co2Summe, 0, " kgCO2"), fmt(R.co2Zus, 2, " %")]],
+      [["Monitoringjahr", "Wirkung anrechenbare Massnahmen", "Wirkung spezielle Massnahmen", "Treibhausgaseffizienz"],
+       [jahrTxt, fmt(R.co2Summe, 0, " kgCO2"), fmt(R.co2Spezial, 0, " kgCO2"), fmt(info.co2_ist, 2, " %")]],
+    ])}
+    ${diagramm("ch-co2-z", co2Plot)}
+    ${serienHtml(R.co2Df, zeilenCo2, co2Rot)}`;
+}
+
+function tabUeb(R, info, S) {
+  const jahr = info.monitoringjahr;
+  const endJahr = S.start + LAUFZEIT - 1;
+  const co2Ende = R.co2Df[R.co2Df.length - 1].plan;
+  const gevEnde = R.gevDf[R.gevDf.length - 1].plan;
+  const co2Ziel = jahr != null ? (S.zpCo2[jahr] ?? NaN) : NaN;
+  const len = S.rows.filter(r => r.name !== "").length;
+  const co2Ziel2 = R.co2Df[R.co2Df.length - 1].ziel;
+  const gevZiel2 = R.gevDf[R.gevDf.length - 1].ziel;
+  const erfuellt = R.gevStatus.erfuellt;
+  let html = "";
+  html += kpi(`Treibhausgaseffizienz Ist ${jahr ?? "-"}`, fmt(info.co2_ist, 2, " %"),
+              jahr != null ? `Zielpfad ${jahr}: ${fmt(co2Ziel, 2, " %")}` : "Kein Monitoringjahr in der Zielvereinbarung");
+  html += kpi(`CO2 geplant ${endJahr}`, fmt(co2Ende, 2, " %"), `Zielpfad ${endJahr}: ${fmt(co2Ziel2, 2, " %")}`);
+  html += kpi(`Energie geplant ${endJahr}`, fmt(gevEnde, 2, " %"), `Zielpfad ${endJahr}: ${fmt(gevZiel2, 2, " %")}`);
+  html += kpi("Finanzielle Auswirkung CO2", fmt(R.co2Finanz, 0, " CHF"),
+              `Saldo ${fmt(R.co2Saldo, 1, " tCO2")} über die Laufzeit`,
+              R.co2Finanz > 0 ? FARB.warn : FARB.ok);
+  html += kpi("Zielpfad Energie", erfuellt ? "Erfüllt" : "Verletzt",
+              `max. ${R.gevStatus.max_folge} Jahre in Folge, ${R.gevStatus.anzahl} von ${LAUFZEIT} Jahren unter Zielpfad`,
+              erfuellt ? FARB.ok : FARB.warn);
+  html += `<div class="abstand"></div>`;
+  html += kpi("Massnahmen umgesetzt", String(R.umgAnzahl), "ohne spezielle Massnahmen");
+  html += kpi("Anteil umgesetzt", fmt(len ? 100 * R.umgAnzahl / len : NaN, 0, " %"),
+              `${R.umgAnzahl} von ${len} Massnahmen im Export`);
+  html += kpi("Investitionen", fmt(R.investUmg, 0, " CHF"));
+  html += kpi("CO2-Wirkung pro Jahr", fmt(R.co2Summe, 0, " kgCO2/a"), `Zusammenfassung ${fmt(R.co2Zus, 1, " %")}`);
+  html += kpi("Energiewirkung pro Jahr", fmt(R.gevSumme, 0, " kWh/a"));
+  html += diagramm("ch-co2-u", zielpfadPlot(R.co2Df, "Treibhausgaseffizienz (CO2-Zielpfad)", jahr, true, false));
+  html += diagramm("ch-gev-u", zielpfadPlot(R.gevDf, "Gesamtenergieeffizienz", jahr, false, true));
+  if (!Number.isFinite(co2Ende) || !Number.isFinite(gevEnde)) {
+    html += `<div class="hinweis">Mindestens ein Plan-Wert ist nicht berechenbar (Ausgangswert zu tief). `
+          + `Bitte den Ausgangswert in der Seitenleiste prüfen.</div>`;
+  }
+  return html;
+}
+
+function tabMass(R, S) {
+  const umg = S.rows.filter(r => r.name !== "" && r.umsetzen && r.spezial === "nein");
+  let html = `<p class="klein">Haken setzen, Werte direkt in der Tabelle ändern oder unten eine Massnahme hinzufügen. `
+           + `Die Prognose rechnet sofort neu. Änderungen gelten nur für diese Sitzung im Browser. `
+           + `Spezielle Massnahmen fliessen nicht in den Zielpfad ein.</p>`;
+  html += `<div class="knoepfe">`
+        + `<button class="knopf" data-act="alle">Alle umsetzen</button>`
+        + `<button class="knopf" data-act="keine">Keine umsetzen</button>`
+        + `<button class="knopf" data-act="export">Zurück auf Export-Stand</button>`
+        + `<button class="knopf" data-act="neu">+ Massnahme hinzufügen</button>`
+        + `<button class="knopf primaer" data-act="csv">Auswahl als CSV herunterladen</button></div>`;
+  html += `<div class="tabellenbox"><table class="mass"><tr>`
+        + ["Umsetzen", "Quelle", "Nr.", "Massnahme", "Kategorie", "Paket", "Start", "Ende", "Investition [CHF]",
+           "CO2-Wirkung [kgCO2/a]", "Energie gewichtet [kWh/a]", "Wirtschaftlichkeit", "Spezielle Massnahme", ""]
+             .map(h => `<th>${esc(h)}</th>`).join("") + `</tr>`;
+  S.rows.forEach((r, i) => {
+    const quelle = Number.isFinite(r.nr) ? "Export" : "manuell";
+    html += `<tr>
+      <td><input type="checkbox" data-idx="${i}" data-feld="umsetzen" ${r.umsetzen ? "checked" : ""}></td>
+      <td>${quelle}</td>
+      <td>${Number.isFinite(r.nr) ? Math.trunc(r.nr) : ""}</td>
+      <td class="name"><input type="text" data-idx="${i}" data-feld="name" value="${esc(r.name)}"></td>
+      <td><input type="text" data-idx="${i}" data-feld="kategorie" value="${esc(r.kategorie)}"></td>
+      <td>${esc(r.paket)}</td>
+      <td><input type="number" step="1" data-idx="${i}" data-feld="start" value="${Number.isFinite(r.start) ? r.start : ""}"></td>
+      <td><input type="number" step="1" data-idx="${i}" data-feld="ende" value="${Number.isFinite(r.ende) ? r.ende : ""}"></td>
+      <td><input type="number" step="1" data-idx="${i}" data-feld="invest" value="${Number.isFinite(r.invest) ? r.invest : ""}"></td>
+      <td><input type="number" step="1" data-idx="${i}" data-feld="co2" value="${Number.isFinite(r.co2) ? r.co2 : ""}"></td>
+      <td><input type="number" step="1" data-idx="${i}" data-feld="energie" value="${Number.isFinite(r.energie) ? r.energie : ""}"></td>
+      <td>${esc(r.wirtsch)}</td>
+      <td><select data-idx="${i}" data-feld="spezial">
+        <option value="nein" ${r.spezial !== "ja" ? "selected" : ""}>Nein</option>
+        <option value="ja" ${r.spezial === "ja" ? "selected" : ""}>Ja</option></select></td>
+      <td><button class="knopf" data-act="del" data-idx="${i}">Entfernen</button></td>
+    </tr>`;
+  });
+  html += `</table></div>`;
+  if (umg.length) {
+    const gruppen = new Map();
+    for (const r of umg) {
+      const k = r.kategorie === "" ? "(ohne Kategorie)" : r.kategorie;
+      gruppen.set(k, (gruppen.get(k) ?? 0) + (Number.isFinite(r.energie) ? r.energie : 0));
+    }
+    const sortiert = [...gruppen.entries()].sort((a, b) => a[1] - b[1]);
+    const laengsterName = Math.max(10, ...sortiert.map(e => e[0].length));
+    const plot = {
+      traces: [{x: sortiert.map(e => e[1]), y: sortiert.map(e => e[0]), orientation: "h", type: "bar",
+                marker: {color: FARB.plan}, text: sortiert.map(e => fmt(e[1])), textposition: "outside"}],
+      layout: {
+        template: "plotly_white",
+        title: {text: "Energiewirkung der umgesetzten Massnahmen nach Kategorie", font: {color: SCHRIFT, size: 18}},
+        height: Math.min(560, Math.max(260, 36 * sortiert.length + 120)),
+        margin: {l: Math.min(330, 7 * laengsterName + 24), r: 110, t: 60, b: 50},
+        paper_bgcolor: "white", plot_bgcolor: "white",
+        font: {family: "Segoe UI, Arial, sans-serif", size: 13, color: SCHRIFT},
+        xaxis: {title: {text: "kWh/a", font: {color: SCHRIFT}}, tickfont: {color: SCHRIFT}, linecolor: SCHRIFT,
+                   range: [0, Math.max(1, ...sortiert.map(e => e[1])) * 1.22]},
+        yaxis: {title: null, automargin: true, tickfont: {color: SCHRIFT}, linecolor: SCHRIFT},
+      },
+    };
+    html += `<div class="abstand"></div>` + diagramm("ch-kat", plot);
+  }
+  return html;
+}
+
+function tabBer(R, info, S) {
+  const co2Tab = tabelleHtml(
+    ["Zeitpunkt", "Stichjahr", "Kumulierte Wirkung [kgCO2]", "Geplant [%]", "Zielpfad [%]", "Mindestwert [%]",
+     "Verfehlung [tCO2]", "Ist [%]"],
+    R.co2Df.map(r => [esc(r.label), r.stichjahr, fmt(r.kumuliert, 0), fmt(r.plan, 2), fmt(r.ziel, 2),
+                      fmt(r.minimum, 2), fmt(r.verfehlung, 2), fmt(r.ist, 2)]));
+  const gevTab = tabelleHtml(
+    ["Zeitpunkt", "Stichjahr", "Kumulierte Wirkung [kWh]", "Geplant [%]", "Zielpfad [%]", "Unterschritten (0/1)",
+     "In Folge", "Ist [%]"],
+    R.gevDf.map(r => [esc(r.label), r.stichjahr, fmt(r.kumuliert, 0), fmt(r.plan, 2), fmt(r.ziel, 2),
+                      r.unter, r.folge, fmt(r.ist, 2)]));
+  const st = R.gevStatus;
+  return `
+    <h2>Treibhausgaseffizienz (CO2)</h2>
+    ${co2Tab}
+    <div class="metriken">
+      <div class="metrik"><div class="lab">Saldo Zielerreichung [tCO2]</div><div class="val">${fmt(R.co2Saldo, 1)}</div></div>
+      <div class="metrik"><div class="lab">Finanzielle Auswirkung [CHF]</div><div class="val">${fmt(R.co2Finanz, 0)}</div></div>
+    </div>
+    <h2>Gesamtenergieeffizienz (GEV)</h2>
+    ${gevTab}
+    <p><b>Zielpfad-Regel:</b> ${st.erfuellt ? "Erfüllt" : "Verletzt"} (max. ${st.max_folge} Jahre in Folge, `
+      + `${st.anzahl} von ${LAUFZEIT} Jahren unter dem Zielpfad; erlaubt sind höchstens ${MAX_FOLGEJAHRE} in Folge `
+      + `und ${Math.trunc(LAUFZEIT * MAX_ANTEIL_JAHRE)} insgesamt).</p>
+    <div class="hinweis">Hinweis: Die CO2-Zusammenfassung wird wie in der ZVM-Ansicht berechnet, also `
+      + `(Ausgangswert - Wirkung) / Ausgangswert x 100. Im Excel-Blatt stand dafür eine andere Formel, die einen `
+      + `Wert über 100 % ergab. Die Energie-Zusammenfassung bleibt bei Ausgangswert / (Ausgangswert - Wirkung) x 100.</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Einstellungen (Seitenleiste)
+// ---------------------------------------------------------------------------
+function renderEinstellungen() {
+  const box = $("einstellungen");
+  if (!S) { box.innerHTML = ""; return; }
+  const jahre = Array.from({length: LAUFZEIT}, (_, i) => S.start + i);
+  const zpZeilen = jahre.map(j => `<tr><td>${j}</td>`
+    + `<td><input type="number" step="0.01" data-zp="co2" data-jahr="${j}" value="${Number.isFinite(S.zpCo2[j]) ? S.zpCo2[j] : ""}"></td>`
+    + `<td><input type="number" step="0.01" data-zp="gev" data-jahr="${j}" value="${Number.isFinite(S.zpGev[j]) ? S.zpGev[j] : ""}"></td></tr>`).join("");
+  const d = S.daten;
+  const blaetterHtml = Object.entries(d.blaetter).map(([k, v]) => `<div>${esc(k)}: ${esc(v)}</div>`).join("")
+    + Object.entries(d.spalten).map(([blatt, mp]) => `<div style="margin-top:6px"><b>${esc(blatt)}</b></div>`
+      + Object.entries(mp).map(([k, v]) => `<div class="klein">${esc(k)}: ${esc(v ?? "nicht gefunden")}</div>`).join("")).join("");
+  box.innerHTML = `
+    <div class="klein">Quelle: ${esc(S.name)}</div>
+    <label>Startjahr der Grafiken
+      <input type="number" step="1" min="2000" max="2100" id="s_start" value="${S.start}"></label>
+    <div class="klein">Laufzeit: ${S.start} bis ${S.start + LAUFZEIT - 1}</div>
+    <details open><summary>Ausgangswerte und Zielpfad</summary>
+      <label>Ausgangswert CO2 [kgCO2/a]<input type="number" step="1000" id="s_co2" value="${S.co2Basis}"></label>
+      <label>Ausgangswert Energie [kWh]<input type="number" step="10000" id="s_gev" value="${S.gevBasis}"></label>
+      <label>Zielpfad Startwert [%]<input type="number" step="0.01" id="s_zps" value="${S.zpStart}"></label>
+      <label>Mindestwert Start [%]<input type="number" step="0.01" id="s_min" value="${S.minStart}"></label>
+      <label>Reduktion Mindestwert [%-Pkt/Jahr]<input type="number" step="0.01" id="s_red" value="${S.minRed}"></label>
+      <label>Preis pro tCO2 [CHF]<input type="number" step="0.01" id="s_preis" value="${S.preis}"></label>
+      <div class="klein" style="margin-top:10px">Zielpfad [%] je Jahr</div>
+      <table class="daten"><tr><th>Jahr</th><th>CO2 [%]</th><th>Energie [%]</th></tr>${zpZeilen}</table>
+    </details>
+    <details><summary>Erkannte Blätter und Spalten</summary>${blaetterHtml}</details>`;
+}
+
+// ---------------------------------------------------------------------------
+// Ansicht zusammensetzen
+// ---------------------------------------------------------------------------
+function zeichneDiagramme() {
+  if (typeof Plotly === "undefined") return;
+  for (const c of charts) {
+    const el = $(c.id);
+    if (el) {
+      const titel = (c.layout.title && c.layout.title.text) || c.id;
+      Plotly.react(c.id, c.traces, c.layout, {
+        responsive: true,
+        displaylogo: false,
+        modeBarButtonsToRemove: ["zoom2d", "pan2d", "select2d", "lasso2d", "zoomIn2d", "zoomOut2d",
+                                 "autoScale2d", "resetScale2d", "toggleSpikelines",
+                                 "hoverClosestCartesian", "hoverCompareCartesian"],
+        toImageButtonOptions: {format: "png", filename: titel.replace(/[\\/:*?"<>|]+/g, "_"),
+                               scale: 2, width: 1400, height: 600},
+      });
+    }
+  }
+}
+function zeigeTab(name) {
+  aktivTab = name;
+  document.querySelectorAll(".tabbtn").forEach(b => b.classList.toggle("aktiv", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("aktiv", t.id === "tab-" + name));
+  if (typeof Plotly !== "undefined") {
+    document.querySelectorAll(`#tab-${name} .chart`).forEach(el => {
+      if (el._fullLayout) Plotly.Plots.resize(el);
+    });
+  }
+}
+
+function render() {
+  renderEinstellungen();
+  if (!S) {
+    $("startseite").style.display = "block";
+    $("kopf").innerHTML = "";
+    $("inhalt").style.display = "none";
+    return;
+  }
+  $("startseite").style.display = "none";
+  $("inhalt").style.display = "block";
+  if (S.fehlt && S.fehlt.length) {
+    $("meldung").innerHTML = `<div class="hinweis"><b>Achtung:</b> In dieser Datei fehlen folgende Werte: `
+      + `${esc(S.fehlt.join(", "))}. Es werden die Standardwerte aus der Prognosedatei verwendet. `
+      + `Bitte die Werte in der Seitenleiste prüfen.</div>`;
+  } else {
+    $("meldung").innerHTML = "";
+  }
+  const info = S.daten.info;
+  const rows = S.rows.filter(r => r.name !== "").map(r => ({...r, energieU: energieUFuer(r, S.ratioU)}));
+  const R = berechne(rows, S, info);
+  charts = [];
+  $("kopf").innerHTML = kopfHtml(info, S.start);
+  $("tab-ziel").innerHTML = tabZiel(R, info, S);
+  $("tab-ueb").innerHTML = tabUeb(R, info, S);
+  $("tab-mass").innerHTML = tabMass(R, S);
+  $("tab-ber").innerHTML = tabBer(R, info, S);
+  zeichneDiagramme();
+  zeigeTab(aktivTab);
+}
+
+// ---------------------------------------------------------------------------
+// Ereignisse
+// ---------------------------------------------------------------------------
+$("datei").addEventListener("change", async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (typeof XLSX === "undefined") {
+    $("meldung").innerHTML = `<div class="hinweis">Die Excel-Bibliothek konnte nicht geladen werden. `
+                           + `Bitte die Internetverbindung prüfen.</div>`;
+    return;
+  }
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    S = neueEinstellungen(lade(bytes), f.name);
+    $("meldung").innerHTML = "";
+  } catch (err) {
+    S = null;
+    $("meldung").innerHTML = `<div class="hinweis">Die Datei konnte nicht gelesen werden: ${esc(err.message)}</div>`;
+  }
+  render();
+});
+
+$("einstellungen").addEventListener("change", e => {
+  if (!S) return;
+  const t = e.target;
+  if (t.id === "s_start") S.start = Math.trunc(zahlAusFeld("s_start")) || S.start;
+  else if (t.id === "s_co2") S.co2Basis = fin(zahlAusFeld("s_co2"), S.co2Basis);
+  else if (t.id === "s_gev") S.gevBasis = fin(zahlAusFeld("s_gev"), S.gevBasis);
+  else if (t.id === "s_zps") S.zpStart = fin(zahlAusFeld("s_zps"), S.zpStart);
+  else if (t.id === "s_min") S.minStart = fin(zahlAusFeld("s_min"), S.minStart);
+  else if (t.id === "s_red") S.minRed = fin(zahlAusFeld("s_red"), S.minRed);
+  else if (t.id === "s_preis") S.preis = fin(zahlAusFeld("s_preis"), S.preis);
+  else if (t.dataset.zp) {
+    const j = Number(t.dataset.jahr);
+    const wert = t.value === "" ? NaN : Number(t.value);
+    if (t.dataset.zp === "co2") S.zpCo2[j] = wert; else S.zpGev[j] = wert;
+  } else return;
+  render();
+});
+
+$("tab-mass").addEventListener("change", e => {
+  if (!S) return;
+  const t = e.target;
+  if (t.dataset.idx === undefined) return;
+  const r = S.rows[Number(t.dataset.idx)];
+  const feld = t.dataset.feld;
+  if (!r) return;
+  if (feld === "umsetzen") r.umsetzen = t.checked;
+  else if (feld === "spezial") r.spezial = t.value;
+  else if (feld === "name" || feld === "kategorie") r[feld] = t.value;
+  else r[feld] = t.value === "" ? NaN : Number(t.value);
+  render();
+});
+
+$("tab-mass").addEventListener("click", e => {
+  if (!S) return;
+  const b = e.target.closest("button");
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === "alle" || act === "keine" || act === "export") {
+    setzeModusIn(S, act === "export" ? "shortlist" : act);
+    render();
+  } else if (act === "neu") {
+    S.rows.push({nr: NaN, name: "", kategorie: "", paket: "", spezial: "nein", start: NaN, ende: NaN,
+                 invest: NaN, co2: 0, energie: 0, energieU: 0, wirtsch: "", shortlist: false,
+                 monjahr: NaN, umsetzen: false});
+    render();
+  } else if (act === "del") {
+    S.rows.splice(Number(b.dataset.idx), 1);
+    render();
+  } else if (act === "csv") {
+    const kopf = ["Umsetzen", "Quelle", "Nr.", "Massnahme", "Kategorie", "Paket", "Start", "Ende",
+                  "Investition [CHF]", "CO2-Wirkung [kgCO2/a]", "Energie gewichtet [kWh/a]",
+                  "Wirtschaftlichkeit", "Spezielle Massnahme"];
+    const zeilen = S.rows.map(r => [
+      r.umsetzen ? "Ja" : "Nein", Number.isFinite(r.nr) ? "Export" : "manuell",
+      Number.isFinite(r.nr) ? Math.trunc(r.nr) : "", r.name, r.kategorie, r.paket,
+      Number.isFinite(r.start) ? r.start : "", Number.isFinite(r.ende) ? r.ende : "",
+      Number.isFinite(r.invest) ? r.invest : "", r.co2, r.energie, r.wirtsch, r.spezial === "ja" ? "Ja" : "Nein",
+    ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(";"));
+    const inhalt = "﻿" + [kopf.join(";"), ...zeilen].join("\n");
+    const blob = new Blob([inhalt], {type: "text/csv;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Massnahmenauswahl.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+});
+
+document.querySelector(".tabs").addEventListener("click", e => {
+  const b = e.target.closest(".tabbtn");
+  if (b) zeigeTab(b.dataset.tab);
+});
+
+render();
+</script>
+</body>
+</html>
