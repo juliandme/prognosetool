@@ -62,6 +62,7 @@ table.daten th, table.daten td { border: 1px solid #E2E8F0; padding: 6px 8px; te
 table.daten th { background: #F8FAFC; }
 table.daten td:first-child, table.daten th:first-child { text-align: left; }
 td.rot { color: #DC2626 !important; font-weight: 600; }
+.pflicht { color: #DC2626; font-weight: 700; margin-left: 2px; }
 table.mass { width: 100%; border-collapse: collapse; font-size: .84rem; background: #fff; color: #000; }
 table.mass th, table.mass td { border-bottom: 1px solid #E2E8F0; padding: 4px 6px; text-align: left; vertical-align: middle; }
 table.mass th { background: #F8FAFC; white-space: nowrap; }
@@ -120,6 +121,9 @@ const LAUFZEIT = 10, MAX_FOLGEJAHRE = 2, MAX_ANTEIL_JAHRE = 0.5, DEFAULT_START =
 const DEFAULT_CO2_BASIS = 902543.03, DEFAULT_GEV_BASIS = 11988202.0;
 const DEFAULT_MIN_START = 100.0, DEFAULT_MIN_REDUKTION = 2.25, DEFAULT_PREIS = 125.0, DEFAULT_ZP_START = 100.0;
 const MIN_AB_JAHR = 2025;
+const DEFAULT_ZERT_PREIS = 100.0;   // CHF pro tCO2eq (Zertifikat)
+const FREIBETRAG_ANTEIL = 0.025;    // Zertifikate bis 2,5 % der Emissionen 2025 bis 2030
+const SANKTION_JAHR = 2030;         // Stichjahr der Ziellücke
 const DEFAULT_ZP_CO2 = {2024: 99.9, 2025: 99.8, 2026: 99.7, 2027: 99.6, 2028: 99.5,
                         2029: 97.93, 2030: 96.36, 2031: 94.79, 2032: 93.22, 2033: 91.65};
 const DEFAULT_ZP_GEV = {2024: 100.2, 2025: 100.4, 2026: 100.6, 2027: 100.8, 2028: 101.0,
@@ -152,7 +156,7 @@ const ZIEL_SPEC = {
   zvv: {exact: ["Zielvereinbarung"]},
   firma: {exact: ["Unternehmen"]},
 };
-const ZIEL_PFLICHT = ["co2", "gev", "jahr", "zvv"]; #beschreibung von Jahren
+const ZIEL_PFLICHT = ["co2", "gev", "jahr", "zvv"];
 const ZV_SPEC = {
   firma: {exact: ["Unternehmen"]},
   zvv: {exact: ["Zielvereinbarung"]},
@@ -410,7 +414,7 @@ function prognose(rows, feld, basis, start, zielpfad, zpStart, istJahr, istWert,
   }
   return zeilen;
 }
-function co2Auswertung(df, basis, minStart, minRed, preis, minAb) {
+function co2Auswertung(df, basis, minStart, minRed, preis, minAb, zertPreis) {
   let saldo = 0;
   for (const r of df) {
     // Der Mindestwert gilt ab dem Jahr minAb (2025, oder das Startjahr, falls es spaeter ist).
@@ -419,7 +423,27 @@ function co2Auswertung(df, basis, minStart, minRed, preis, minAb) {
     r.verfehlung = basis * (r.plan - r.minimum) / 100 / 1000;
     if (r.k >= 1 && Number.isFinite(r.verfehlung)) saldo += r.verfehlung;
   }
-  return {df, saldo, finanz: Math.max(saldo, 0) * preis};
+  // Ziellücke Ende 2030 in tCO2eq (positiv = fehlende Wirkung)
+  const z2030 = df.find(r => r.k >= 1 && r.stichjahr === SANKTION_JAHR);
+  const luecke = z2030 && Number.isFinite(z2030.verfehlung) ? Math.max(z2030.verfehlung, 0) : 0;
+  // Tatsächliche Emissionen 2025 bis 2030 in tCO2eq: Ausgangswert * Plan. Jahre vor dem Startjahr
+  // ohne Massnahmen (Plan 100 %).
+  const ersteJahr = df.find(r => r.k >= 1) ? df.find(r => r.k >= 1).stichjahr : Infinity;
+  let emis = 0;
+  for (let j = 2025; j <= SANKTION_JAHR; j++) {
+    const z = df.find(r => r.k >= 1 && r.stichjahr === j);
+    const plan = z ? z.plan : (j < ersteJahr ? 100 : NaN);
+    if (Number.isFinite(plan)) emis += basis * plan / 100 / 1000;
+  }
+  // Schritt A: Freibetrag über Zertifikate, max. 2,5 % der Emissionen
+  const freibetrag = Number.isFinite(emis) ? Math.min(luecke, FREIBETRAG_ANTEIL * emis) : 0;
+  // Schritt B: Restlücke mit Sanktion und zusätzlichem Zertifikatekauf
+  const restluecke = Math.max(luecke - freibetrag, 0);
+  const kostenFreibetrag = freibetrag * zertPreis;
+  const sanktion = restluecke * preis;
+  const zusatzZert = restluecke * zertPreis;
+  return {df, saldo, luecke, emis, freibetrag, restluecke, kostenFreibetrag, sanktion, zusatzZert,
+          finanz: kostenFreibetrag + sanktion + zusatzZert};
 }
 function gevAuswertung(df) {
   let folge = 0, maxFolge = 0, anzahl = 0;
@@ -445,13 +469,16 @@ function summeRest(basis, wirkung) {
 function berechne(rows, s, info) {
   const co2 = co2Auswertung(
     prognose(rows, "co2", s.co2Basis, s.start, s.zpCo2, s.zpStart, info.monitoringjahr, info.co2_ist, "rest"),
-    s.co2Basis, s.minStart, s.minRed, s.preis, Math.max(MIN_AB_JAHR, s.start));
+    s.co2Basis, s.minStart, s.minRed, s.preis, Math.max(MIN_AB_JAHR, s.start), s.zertPreis);
   const gev = gevAuswertung(
     prognose(rows, "energie", s.gevBasis, s.start, s.zpGev, s.zpStart, info.monitoringjahr, info.gev_ist, "ratio"));
   const co2Summe = summe(rows, "co2");
   const gevSumme = summe(rows, "energie");
   return {
     co2Df: co2.df, co2Saldo: co2.saldo, co2Finanz: co2.finanz,
+    co2Luecke: co2.luecke, co2Emis: co2.emis, co2Freibetrag: co2.freibetrag, co2Restluecke: co2.restluecke,
+    co2KostenFrei: co2.kostenFreibetrag, co2Sanktion: co2.sanktion, co2Zusatz: co2.zusatzZert,
+    co2Preis: s.preis, co2ZertPreis: s.zertPreis,
     gevDf: gev.df, gevStatus: gev.status,
     co2Summe, gevSumme,
     gevUnbew: summe(rows, "energieU"),
@@ -481,6 +508,7 @@ const SCHRIFT = "#000000";
 let S = null;            // Zustand (Datei, Einstellungen, Massnahmen)
 let aktivTab = "ziel";
 let charts = [];
+let achse = "prozent";      // Y-Achse der Diagramme: "prozent" oder "effektiv"
 
 const $ = id => document.getElementById(id);
 function esc(s) {
@@ -496,7 +524,7 @@ function neueEinstellungen(d, name) {
     start: fin(d.info.startjahr, DEFAULT_START),
     co2Basis: fin(d.info.basis_co2, DEFAULT_CO2_BASIS),
     gevBasis: fin(d.info.basis_gev, DEFAULT_GEV_BASIS),
-    zpStart: DEFAULT_ZP_START, minStart: DEFAULT_MIN_START, minRed: DEFAULT_MIN_REDUKTION, preis: DEFAULT_PREIS,
+    zpStart: DEFAULT_ZP_START, minStart: DEFAULT_MIN_START, minRed: DEFAULT_MIN_REDUKTION, preis: DEFAULT_PREIS, zertPreis: DEFAULT_ZERT_PREIS,
     zpCo2: kopieZielpfad(d.zielpfadCo2, DEFAULT_ZP_CO2),
     zpGev: kopieZielpfad(d.zielpfadGev, DEFAULT_ZP_GEV),
   };
@@ -540,26 +568,45 @@ function serienHtml(df, zeilen, rot) {
   return `<div class="tabellenbox"><table class="daten"><tr>${kopf.map(k => `<th>${esc(k)}</th>`).join("")}</tr>${body}</table></div>`;
 }
 
-function zielpfadPlot(df, titel, jahr, mitMin, mitWarn) {
+// Rechnet einen Prozentwert in effektive Werte um: CO2 als t CO2 (Rest-Emissionen),
+// Energie als MWh (Rest-Verbrauch). Basis ist der Ausgangswert in kgCO2 bzw. kWh.
+function umrechnen(v, typ, basis) {
+  if (achse !== "effektiv") return v;
+  if (!Number.isFinite(v) || !Number.isFinite(basis) || v < 0) return NaN;
+  if (typ === "co2") return basis * v / 100 / 1000;
+  return v > 0 ? basis * 100 / v / 1000 : NaN;
+}
+function yAchse(typ) {
+  const effektiv = achse === "effektiv";
+  const text = !effektiv ? "Effizienz [%]" : (typ === "co2" ? "Emissionen [t CO2]" : "Energieverbrauch [MWh]");
+  return {title: {text, standoff: 12, font: {color: SCHRIFT}}, automargin: true, tickfont: {color: SCHRIFT},
+          gridcolor: "#E5E7EB", ticksuffix: effektiv ? "" : " %", linecolor: SCHRIFT};
+}
+function achsenWahl(gruppe) {
+  const opt = (wert, text) => `<label style="margin-right:18px"><input type="radio" name="achse-${gruppe}" value="${wert}"${achse === wert ? " checked" : ""}> ${text}</label>`;
+  return `<div class="achsenwahl" style="margin:8px 0 4px"><b>Y-Achse der Diagramme:</b> ${opt("prozent", "Prozent")} `
+       + `${opt("effektiv", "Effektive Werte (t CO2 bzw. MWh)")}</div>`;
+}
+function zielpfadPlot(df, titel, jahr, mitMin, mitWarn, typ, basis) {
   const x = df.map(r => r.label);
   const traces = [{
-    x, y: df.map(r => r.ziel), name: "Zielpfad", mode: "lines+markers",
+    x, y: df.map(r => umrechnen(r.ziel, typ, basis)), name: "Zielpfad", mode: "lines+markers",
     line: {color: FARB.ziel, width: 2, dash: "dash"}, marker: {size: 6},
   }];
   if (mitMin) traces.push({
-    x, y: df.map(r => r.minimum), name: "Mindestwert Verminderungsverpflichtung", mode: "lines",
+    x, y: df.map(r => umrechnen(r.minimum, typ, basis)), name: "Mindestwert Verminderungsverpflichtung", mode: "lines",
     line: {color: FARB.min, width: 2, dash: "dot"},
   });
   traces.push({
-    x, y: df.map(r => r.plan), name: "Geplanter Verlauf (laut Auswahl)", mode: "lines+markers",
+    x, y: df.map(r => umrechnen(r.plan, typ, basis)), name: "Geplanter Verlauf (laut Auswahl)", mode: "lines+markers",
     line: {color: FARB.plan, width: 3.5}, marker: {size: 8},
   });
   if (df.some(r => Number.isFinite(r.ist))) traces.push({
-    x, y: df.map(r => r.ist), name: `Ist-Wert ${jahr ?? ""}`.trim(), mode: "markers",
+    x, y: df.map(r => umrechnen(r.ist, typ, basis)), name: `Ist-Wert ${jahr ?? ""}`.trim(), mode: "markers",
     marker: {symbol: "diamond", size: 15, color: FARB.ist, line: {color: "white", width: 2}},
   });
   if (mitWarn && df.some(r => Number.isFinite(r.warn))) traces.push({
-    x, y: df.map(r => r.warn), name: "Zielpfad unterschritten", mode: "markers",
+    x, y: df.map(r => umrechnen(r.warn, typ, basis)), name: "Zielpfad unterschritten", mode: "markers",
     marker: {symbol: "x", size: 13, color: FARB.warn, line: {width: 2}},
   });
   const layout = {
@@ -571,8 +618,7 @@ function zielpfadPlot(df, titel, jahr, mitMin, mitWarn) {
     margin: {l: 80, r: 20, t: 60, b: 10},
     paper_bgcolor: "white", plot_bgcolor: "white",
     font: {family: "Segoe UI, Arial, sans-serif", size: 13, color: SCHRIFT},
-    yaxis: {title: {text: "Effizienz [%]", standoff: 12, font: {color: SCHRIFT}}, automargin: true, tickfont: {color: SCHRIFT},
-            gridcolor: "#E5E7EB", ticksuffix: " %", linecolor: SCHRIFT},
+    yaxis: yAchse(typ),
     xaxis: {showgrid: false, tickfont: {color: SCHRIFT}, linecolor: SCHRIFT},
   };
   return {traces, layout};
@@ -603,9 +649,10 @@ function tabZiel(R, info, S) {
     ["geplanter Verlauf (bei Massnahmenumsetzung gem. Shortlist)", "plan"],
     ["Massnahmenwirkung im Monitoringjahr", "ist"],
     ["Mindestwert Verminderungsverpflichtung", "minimum"]];
-  const gevPlot = zielpfadPlot(R.gevDf, "Gesamtenergieeffizienz", info.monitoringjahr, false, true);
-  const co2Plot = zielpfadPlot(R.co2Df, "Treibhausgaseffizienz", info.monitoringjahr, true, false);
+  const gevPlot = zielpfadPlot(R.gevDf, "Gesamtenergieeffizienz", info.monitoringjahr, false, true, "gev", S.gevBasis);
+  const co2Plot = zielpfadPlot(R.co2Df, "Treibhausgaseffizienz", info.monitoringjahr, true, false, "co2", S.co2Basis);
   return `
+    ${achsenWahl("ziel")}
     <h2>Gesamtenergieeffizienz</h2>
     ${zvmHtml([
       [["", "Ausgangswert (GEV)", "Geplante Massnahmenwirkung (gewichtet)", "Geplante Energieeffizienz (GEV)"],
@@ -642,7 +689,7 @@ function tabUeb(R, info, S) {
   html += kpi(`CO2 geplant ${endJahr}`, fmt(co2Ende, 2, " %"), `Zielpfad ${endJahr}: ${fmt(co2Ziel2, 2, " %")}`);
   html += kpi(`Energie geplant ${endJahr}`, fmt(gevEnde, 2, " %"), `Zielpfad ${endJahr}: ${fmt(gevZiel2, 2, " %")}`);
   html += kpi("Finanzielle Auswirkung CO2", fmt(R.co2Finanz, 0, " CHF"),
-              `Saldo ${fmt(R.co2Saldo, 1, " tCO2")} über die Laufzeit`,
+              `Ziellücke 2030 ${fmt(R.co2Luecke, 1, " tCO2eq")}, Restlücke ${fmt(R.co2Restluecke, 1, " tCO2eq")}`,
               R.co2Finanz > 0 ? FARB.warn : FARB.ok);
   html += kpi("Zielpfad Energie", erfuellt ? "Erfüllt" : "Verletzt",
               `max. ${R.gevStatus.max_folge} Jahre in Folge, ${R.gevStatus.anzahl} von ${LAUFZEIT} Jahren unter Zielpfad`,
@@ -654,8 +701,9 @@ function tabUeb(R, info, S) {
   html += kpi("Investitionen", fmt(R.investUmg, 0, " CHF"));
   html += kpi("CO2-Wirkung pro Jahr", fmt(R.co2Summe, 0, " kgCO2/a"), `Zusammenfassung ${fmt(R.co2Zus, 1, " %")}`);
   html += kpi("Energiewirkung pro Jahr", fmt(R.gevSumme, 0, " kWh/a"));
-  html += diagramm("ch-co2-u", zielpfadPlot(R.co2Df, "Treibhausgaseffizienz (CO2-Zielpfad)", jahr, true, false));
-  html += diagramm("ch-gev-u", zielpfadPlot(R.gevDf, "Gesamtenergieeffizienz", jahr, false, true));
+  html += achsenWahl("ueb");
+  html += diagramm("ch-co2-u", zielpfadPlot(R.co2Df, "Treibhausgaseffizienz (CO2-Zielpfad)", jahr, true, false, "co2", S.co2Basis));
+  html += diagramm("ch-gev-u", zielpfadPlot(R.gevDf, "Gesamtenergieeffizienz", jahr, false, true, "gev", S.gevBasis));
   if (!Number.isFinite(co2Ende) || !Number.isFinite(gevEnde)) {
     html += `<div class="hinweis">Mindestens ein Plan-Wert ist nicht berechenbar (Ausgangswert zu tief). `
           + `Bitte den Ausgangswert in der Seitenleiste prüfen.</div>`;
@@ -663,11 +711,13 @@ function tabUeb(R, info, S) {
   return html;
 }
 
+const PFLICHT_MASS = ["Umsetzen", "Massnahme", "Start", "CO2-Wirkung [kgCO2/a]", "Energie gewichtet [kWh/a]", "Spezielle Massnahme"];
 function tabMass(R, S) {
   const umg = S.rows.filter(r => r.name !== "" && r.umsetzen && r.spezial === "nein");
   let html = `<p class="klein">Haken setzen, Werte direkt in der Tabelle ändern oder unten eine Massnahme hinzufügen. `
            + `Die Prognose rechnet sofort neu. Änderungen gelten nur für diese Sitzung im Browser. `
-           + `Spezielle Massnahmen fliessen nicht in den Zielpfad ein.</p>`;
+           + `Spezielle Massnahmen fliessen nicht in den Zielpfad ein. `
+           + `Felder mit rotem Sternchen ${'<span class="pflicht">*</span>'} werden für die Berechnung benötigt.</p>`;
   html += `<div class="knoepfe">`
         + `<button class="knopf" data-act="alle">Alle umsetzen</button>`
         + `<button class="knopf" data-act="keine">Keine umsetzen</button>`
@@ -678,7 +728,7 @@ function tabMass(R, S) {
   html += `<div class="tabellenbox"><table class="mass"><tr>`
         + ["Umsetzen", "Quelle", "Nr.", "Massnahme", "Kategorie", "Paket", "Start", "Ende", "Investition [CHF]",
            "CO2-Wirkung [kgCO2/a]", "Energie gewichtet [kWh/a]", "Wirtschaftlichkeit", "Spezielle Massnahme", ""]
-             .map(h => `<th>${esc(h)}</th>`).join("") + `</tr>`;
+             .map(h => `<th>${esc(h)}${PFLICHT_MASS.includes(h) ? '<span class="pflicht">*</span>' : ""}</th>`).join("") + `</tr>`;
   S.rows.forEach((r, i) => {
     const quelle = Number.isFinite(r.nr) ? "Export" : "manuell";
     html += `<tr>
@@ -746,8 +796,14 @@ function tabBer(R, info, S) {
     ${co2Tab}
     <div class="metriken">
       <div class="metrik"><div class="lab">Saldo Zielerreichung [tCO2]</div><div class="val">${fmt(R.co2Saldo, 1)}</div></div>
+      <div class="metrik"><div class="lab">Ziellücke Ende 2030 [tCO2eq]</div><div class="val">${fmt(R.co2Luecke, 1)}</div></div>
+      <div class="metrik"><div class="lab">Freibetrag Zertifikate (max. 2,5 %) [tCO2eq]</div><div class="val">${fmt(R.co2Freibetrag, 1)}</div></div>
+      <div class="metrik"><div class="lab">Restlücke [tCO2eq]</div><div class="val">${fmt(R.co2Restluecke, 1)}</div></div>
       <div class="metrik"><div class="lab">Finanzielle Auswirkung [CHF]</div><div class="val">${fmt(R.co2Finanz, 0)}</div></div>
     </div>
+    <p class="klein">Emissionen 2025 bis 2030: ${fmt(R.co2Emis, 1, " tCO2eq")}. Freibetrag: ${fmt(R.co2Freibetrag, 1, " tCO2eq")} x Zertifikatspreis = ${fmt(R.co2KostenFrei, 0, " CHF")}. `
+      + `Sanktion Restlücke: ${fmt(R.co2Restluecke, 1, " tCO2eq")} x ${fmt(R.co2Preis, 2, " CHF")} = ${fmt(R.co2Sanktion, 0, " CHF")}. `
+      + `Zusätzlicher Zertifikatekauf Restlücke: ${fmt(R.co2Restluecke, 1, " tCO2eq")} x ${fmt(R.co2ZertPreis, 2, " CHF")} = ${fmt(R.co2Zusatz, 0, " CHF")}.</p>
     <h2>Gesamtenergieeffizienz (GEV)</h2>
     ${gevTab}
     <p><b>Zielpfad-Regel:</b> ${st.erfuellt ? "Erfüllt" : "Verletzt"} (max. ${st.max_folge} Jahre in Folge, `
@@ -774,18 +830,19 @@ function renderEinstellungen() {
       + Object.entries(mp).map(([k, v]) => `<div class="klein">${esc(k)}: ${esc(v ?? "nicht gefunden")}</div>`).join("")).join("");
   box.innerHTML = `
     <div class="klein">Quelle: ${esc(S.name)}</div>
-    <label>Startjahr der Grafiken
+    <label>Startjahr der Grafiken <span class="pflicht">*</span>
       <input type="number" step="1" min="2000" max="2100" id="s_start" value="${S.start}"></label>
     <div class="klein">Laufzeit: ${S.start} bis ${S.start + LAUFZEIT - 1}</div>
     <details open><summary>Ausgangswerte und Zielpfad</summary>
-      <label>Ausgangswert CO2 [kgCO2/a]<input type="number" step="1000" id="s_co2" value="${S.co2Basis}"></label>
-      <label>Ausgangswert Energie [kWh]<input type="number" step="10000" id="s_gev" value="${S.gevBasis}"></label>
-      <label>Zielpfad Startwert [%]<input type="number" step="0.01" id="s_zps" value="${S.zpStart}"></label>
-      <label>Mindestwert Start [%]<input type="number" step="0.01" id="s_min" value="${S.minStart}"></label>
-      <label>Reduktion Mindestwert [%-Pkt/Jahr]<input type="number" step="0.01" id="s_red" value="${S.minRed}"></label>
-      <label>Preis pro tCO2 [CHF]<input type="number" step="0.01" id="s_preis" value="${S.preis}"></label>
+      <label>Ausgangswert CO2 [kgCO2/a] <span class="pflicht">*</span><input type="number" step="1000" id="s_co2" value="${S.co2Basis}"></label>
+      <label>Ausgangswert Energie [kWh] <span class="pflicht">*</span><input type="number" step="10000" id="s_gev" value="${S.gevBasis}"></label>
+      <label>Zielpfad Startwert [%] <span class="pflicht">*</span><input type="number" step="0.01" id="s_zps" value="${S.zpStart}"></label>
+      <label>Mindestwert Start [%] <span class="pflicht">*</span><input type="number" step="0.01" id="s_min" value="${S.minStart}"></label>
+      <label>Reduktion Mindestwert [%-Pkt/Jahr] <span class="pflicht">*</span><input type="number" step="0.01" id="s_red" value="${S.minRed}"></label>
+      <label>Sanktion Restlücke [CHF pro tCO2eq] <span class="pflicht">*</span><input type="number" step="0.01" id="s_preis" value="${S.preis}"></label>
+      <label>Preis Zertifikat [CHF pro tCO2eq] <span class="pflicht">*</span><input type="number" step="0.01" id="s_zert" value="${S.zertPreis}"></label>
       <div class="klein" style="margin-top:10px">Zielpfad [%] je Jahr</div>
-      <table class="daten"><tr><th>Jahr</th><th>CO2 [%]</th><th>Energie [%]</th></tr>${zpZeilen}</table>
+      <table class="daten"><tr><th>Jahr</th><th>CO2 [%] <span class="pflicht">*</span></th><th>Energie [%] <span class="pflicht">*</span></th></tr>${zpZeilen}</table>
     </details>
     <details><summary>Erkannte Blätter und Spalten</summary>${blaetterHtml}</details>`;
 }
@@ -973,11 +1030,18 @@ $("einstellungen").addEventListener("change", e => {
   else if (t.id === "s_min") S.minStart = fin(zahlAusFeld("s_min"), S.minStart);
   else if (t.id === "s_red") S.minRed = fin(zahlAusFeld("s_red"), S.minRed);
   else if (t.id === "s_preis") S.preis = fin(zahlAusFeld("s_preis"), S.preis);
+  else if (t.id === "s_zert") S.zertPreis = fin(zahlAusFeld("s_zert"), S.zertPreis);
   else if (t.dataset.zp) {
     const j = Number(t.dataset.jahr);
     const wert = t.value === "" ? NaN : Number(t.value);
     if (t.dataset.zp === "co2") S.zpCo2[j] = wert; else S.zpGev[j] = wert;
   } else return;
+  render();
+});
+
+document.addEventListener("change", e => {
+  if (!e.target.name || !e.target.name.startsWith("achse-")) return;
+  achse = e.target.value;
   render();
 });
 
