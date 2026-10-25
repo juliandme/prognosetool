@@ -119,6 +119,7 @@ table.mass td.name input { min-width: 220px; }
 const LAUFZEIT = 10, MAX_FOLGEJAHRE = 2, MAX_ANTEIL_JAHRE = 0.5, DEFAULT_START = 2024;
 const DEFAULT_CO2_BASIS = 902543.03, DEFAULT_GEV_BASIS = 11988202.0;
 const DEFAULT_MIN_START = 100.0, DEFAULT_MIN_REDUKTION = 2.25, DEFAULT_PREIS = 125.0, DEFAULT_ZP_START = 100.0;
+const MIN_AB_JAHR = 2025;
 const DEFAULT_ZP_CO2 = {2024: 99.9, 2025: 99.8, 2026: 99.7, 2027: 99.6, 2028: 99.5,
                         2029: 97.93, 2030: 96.36, 2031: 94.79, 2032: 93.22, 2033: 91.65};
 const DEFAULT_ZP_GEV = {2024: 100.2, 2025: 100.4, 2026: 100.6, 2027: 100.8, 2028: 101.0,
@@ -409,10 +410,12 @@ function prognose(rows, feld, basis, start, zielpfad, zpStart, istJahr, istWert,
   }
   return zeilen;
 }
-function co2Auswertung(df, basis, minStart, minRed, preis) {
+function co2Auswertung(df, basis, minStart, minRed, preis, minAb) {
   let saldo = 0;
   for (const r of df) {
-    r.minimum = minStart - minRed * r.k;
+    // Der Mindestwert gilt ab dem Jahr minAb (2025, oder das Startjahr, falls es spaeter ist).
+    if (r.k === 0) r.minimum = minStart;
+    else r.minimum = r.stichjahr >= minAb ? minStart - minRed * (r.stichjahr - minAb + 1) : NaN;
     r.verfehlung = basis * (r.plan - r.minimum) / 100 / 1000;
     if (r.k >= 1 && Number.isFinite(r.verfehlung)) saldo += r.verfehlung;
   }
@@ -442,7 +445,7 @@ function summeRest(basis, wirkung) {
 function berechne(rows, s, info) {
   const co2 = co2Auswertung(
     prognose(rows, "co2", s.co2Basis, s.start, s.zpCo2, s.zpStart, info.monitoringjahr, info.co2_ist, "rest"),
-    s.co2Basis, s.minStart, s.minRed, s.preis);
+    s.co2Basis, s.minStart, s.minRed, s.preis, Math.max(MIN_AB_JAHR, s.start));
   const gev = gevAuswertung(
     prognose(rows, "energie", s.gevBasis, s.start, s.zpGev, s.zpStart, info.monitoringjahr, info.gev_ist, "ratio"));
   const co2Summe = summe(rows, "co2");
@@ -504,6 +507,7 @@ function neueEinstellungen(d, name) {
   if (!d.zielpfadCo2 || !Object.keys(d.zielpfadCo2).length) fehlt.push("Zielpfad CO2");
   if (!d.zielpfadGev || !Object.keys(d.zielpfadGev).length) fehlt.push("Zielpfad Energie");
   st.fehlt = fehlt;
+  st.zusatz = "";
   return st;
 }
 function setzeModusIn(st, modus) {
@@ -669,7 +673,8 @@ function tabMass(R, S) {
         + `<button class="knopf" data-act="keine">Keine umsetzen</button>`
         + `<button class="knopf" data-act="export">Zurück auf Export-Stand</button>`
         + `<button class="knopf" data-act="neu">+ Massnahme hinzufügen</button>`
-        + `<button class="knopf primaer" data-act="csv">Auswahl als CSV herunterladen</button></div>`;
+        + `<label class="knopf">Massnahmen laden (CSV)<input type="file" id="massLaden" accept=".csv,text/csv" style="display:none"></label>`
+        + `<button class="knopf primaer" data-act="csv">Massnahmen als CSV speichern</button></div>`;
   html += `<div class="tabellenbox"><table class="mass"><tr>`
         + ["Umsetzen", "Quelle", "Nr.", "Massnahme", "Kategorie", "Paket", "Start", "Ende", "Investition [CHF]",
            "CO2-Wirkung [kgCO2/a]", "Energie gewichtet [kWh/a]", "Wirtschaftlichkeit", "Spezielle Massnahme", ""]
@@ -827,13 +832,14 @@ function render() {
   }
   $("startseite").style.display = "none";
   $("inhalt").style.display = "block";
+  const meldungen = [];
   if (S.fehlt && S.fehlt.length) {
-    $("meldung").innerHTML = `<div class="hinweis"><b>Achtung:</b> In dieser Datei fehlen folgende Werte: `
+    meldungen.push(`<div class="hinweis"><b>Achtung:</b> In dieser Datei fehlen folgende Werte: `
       + `${esc(S.fehlt.join(", "))}. Es werden die Standardwerte aus der Prognosedatei verwendet. `
-      + `Bitte die Werte in der Seitenleiste prüfen.</div>`;
-  } else {
-    $("meldung").innerHTML = "";
+      + `Bitte die Werte in der Seitenleiste prüfen.</div>`);
   }
+  if (S.zusatz) meldungen.push(`<div class="hinweis">${esc(S.zusatz)}</div>`);
+  $("meldung").innerHTML = meldungen.join("");
   const info = S.daten.info;
   const rows = S.rows.filter(r => r.name !== "").map(r => ({...r, energieU: energieUFuer(r, S.ratioU)}));
   const R = berechne(rows, S, info);
@@ -850,6 +856,94 @@ function render() {
 // ---------------------------------------------------------------------------
 // Ereignisse
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Massnahmen als CSV speichern und wieder laden
+// ---------------------------------------------------------------------------
+const CSV_KOPF = ["Umsetzen", "Quelle", "Nr.", "Massnahme", "Kategorie", "Paket", "Start", "Ende",
+  "Investition [CHF]", "CO2-Wirkung [kgCO2/a]", "Energie gewichtet [kWh/a]", "Wirtschaftlichkeit",
+  "Spezielle Massnahme", "Energie ungewichtet [kWh/a]", "Monitoring-Jahr", "Shortlist"];
+
+function massnahmenCsvSpeichern() {
+  if (!S) return;
+  const zeilen = S.rows.map(r => [
+    r.umsetzen ? "Ja" : "Nein", Number.isFinite(r.nr) ? "Export" : "manuell",
+    Number.isFinite(r.nr) ? Math.trunc(r.nr) : "", r.name, r.kategorie, r.paket,
+    Number.isFinite(r.start) ? r.start : "", Number.isFinite(r.ende) ? r.ende : "",
+    Number.isFinite(r.invest) ? r.invest : "", r.co2, r.energie, r.wirtsch,
+    r.spezial === "ja" ? "Ja" : "Nein",
+    Number.isFinite(r.energieU) ? r.energieU : "", Number.isFinite(r.monjahr) ? r.monjahr : "",
+    r.shortlist ? "Ja" : "Nein",
+  ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(";"));
+  const inhalt = "﻿" + [CSV_KOPF.map(h => `"${h}"`).join(";"), ...zeilen].join("\r\n");
+  const zv = (S.daten.info.zielvereinbarung || "Auswahl").replace(/[^\w\-]+/g, "_");
+  const dateiname = `Massnahmen_${zv}_${new Date().toISOString().slice(0, 10)}.csv`;
+  const blob = new Blob([inhalt], {type: "text/csv;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = dateiname;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function csvParsen(text) {
+  text = text.replace(/^﻿/, "");
+  const zeilen = [];
+  let feld = "", zeile = [], inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { feld += '"'; i++; } else inQuotes = false;
+      } else feld += c;
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === ";") {
+      zeile.push(feld); feld = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      zeile.push(feld); zeilen.push(zeile); zeile = []; feld = "";
+    } else feld += c;
+  }
+  if (feld !== "" || zeile.length) { zeile.push(feld); zeilen.push(zeile); }
+  return zeilen.filter(z => z.some(v => v.trim() !== ""));
+}
+
+function csvZahl(s) {
+  if (s === undefined || s === null || String(s).trim() === "") return NaN;
+  return Number(String(s).replace(/\s/g, "").replace(/'/g, ""));
+}
+
+async function massnahmenLadenEvent(input) {
+  const datei = input.files[0];
+  input.value = "";
+  if (!datei || !S) return;
+  try {
+    const zeilen = csvParsen(await datei.text());
+    const kopf = (zeilen[0] || []).map(h => h.trim());
+    const idx = name => kopf.indexOf(name);
+    if (idx("Massnahme") < 0) throw new Error("Die Spalte Massnahme fehlt.");
+    const g = (z, name) => (idx(name) < 0 ? "" : (z[idx(name)] ?? ""));
+    const ja = (z, name) => g(z, name).trim().toLowerCase() === "ja";
+    S.rows = zeilen.slice(1).map(z => ({
+      nr: csvZahl(g(z, "Nr.")), name: g(z, "Massnahme").trim(),
+      kategorie: g(z, "Kategorie"), paket: g(z, "Paket"),
+      spezial: ja(z, "Spezielle Massnahme") ? "ja" : "nein",
+      start: csvZahl(g(z, "Start")), ende: csvZahl(g(z, "Ende")), invest: csvZahl(g(z, "Investition [CHF]")),
+      co2: fin(csvZahl(g(z, "CO2-Wirkung [kgCO2/a]")), 0),
+      energie: fin(csvZahl(g(z, "Energie gewichtet [kWh/a]")), 0),
+      energieU: fin(csvZahl(g(z, "Energie ungewichtet [kWh/a]")), 0),
+      wirtsch: g(z, "Wirtschaftlichkeit"),
+      shortlist: ja(z, "Shortlist"), monjahr: csvZahl(g(z, "Monitoring-Jahr")),
+      umsetzen: ja(z, "Umsetzen"),
+    })).filter(r => r.name !== "");
+    S.zusatz = `${S.rows.length} Massnahmen aus ${datei.name} geladen.`;
+  } catch (err) {
+    S.zusatz = `Die Massnahmendatei konnte nicht gelesen werden: ${err.message}`;
+  }
+  render();
+}
+
 $("datei").addEventListener("change", async e => {
   const f = e.target.files[0];
   if (!f) return;
@@ -890,6 +984,7 @@ $("einstellungen").addEventListener("change", e => {
 $("tab-mass").addEventListener("change", e => {
   if (!S) return;
   const t = e.target;
+  if (t.id === "massLaden") { massnahmenLadenEvent(t); return; }
   if (t.dataset.idx === undefined) return;
   const r = S.rows[Number(t.dataset.idx)];
   const feld = t.dataset.feld;
@@ -918,23 +1013,7 @@ $("tab-mass").addEventListener("click", e => {
     S.rows.splice(Number(b.dataset.idx), 1);
     render();
   } else if (act === "csv") {
-    const kopf = ["Umsetzen", "Quelle", "Nr.", "Massnahme", "Kategorie", "Paket", "Start", "Ende",
-                  "Investition [CHF]", "CO2-Wirkung [kgCO2/a]", "Energie gewichtet [kWh/a]",
-                  "Wirtschaftlichkeit", "Spezielle Massnahme"];
-    const zeilen = S.rows.map(r => [
-      r.umsetzen ? "Ja" : "Nein", Number.isFinite(r.nr) ? "Export" : "manuell",
-      Number.isFinite(r.nr) ? Math.trunc(r.nr) : "", r.name, r.kategorie, r.paket,
-      Number.isFinite(r.start) ? r.start : "", Number.isFinite(r.ende) ? r.ende : "",
-      Number.isFinite(r.invest) ? r.invest : "", r.co2, r.energie, r.wirtsch, r.spezial === "ja" ? "Ja" : "Nein",
-    ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(";"));
-    const inhalt = "﻿" + [kopf.join(";"), ...zeilen].join("\n");
-    const blob = new Blob([inhalt], {type: "text/csv;charset=utf-8"});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "Massnahmenauswahl.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    massnahmenCsvSpeichern();
   }
 });
 
