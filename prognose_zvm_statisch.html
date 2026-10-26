@@ -72,12 +72,20 @@ table.mass td.name input { min-width: 220px; }
 .knopf { padding: 8px 14px; border: 1px solid #0F766E; background: #fff; color: #0F766E; border-radius: 8px;
          cursor: pointer; font: inherit; }
 .knopf.primaer { background: #0F766E; color: #fff; }
+label.knopf { display: inline-block; margin: 0; font-size: inherit; line-height: 1.2; box-sizing: border-box; }
+.knopf { line-height: 1.2; box-sizing: border-box; }
 .chart { width: 100%; margin-bottom: 12px; min-height: 40px; }
 .metriken { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 0; }
 .metrik { background: #fff; border-radius: 12px; padding: 12px 16px; min-width: 200px;
           box-shadow: 0 1px 3px rgba(15,23,42,.08); }
 .metrik .lab { font-size: .74rem; color: #64748B; text-transform: uppercase; }
 .metrik .val { font-size: 1.3rem; font-weight: 700; }
+@media print {
+  body * { visibility: hidden; }
+  #tab-aus, #tab-aus * { visibility: visible; }
+  #tab-aus { position: absolute; left: 0; top: 0; width: 100%; }
+  #tab-aus .knoepfe { display: none; }
+}
 </style>
 </head>
 <body>
@@ -103,11 +111,13 @@ table.mass td.name input { min-width: 220px; }
         <button class="tabbtn" data-tab="ueb">Übersicht</button>
         <button class="tabbtn" data-tab="mass">Massnahmen</button>
         <button class="tabbtn" data-tab="ber">Berechnung</button>
+        <button class="tabbtn" data-tab="aus">Auswertung</button>
       </nav>
       <section class="tab aktiv" id="tab-ziel"></section>
       <section class="tab" id="tab-ueb"></section>
       <section class="tab" id="tab-mass"></section>
       <section class="tab" id="tab-ber"></section>
+      <section class="tab" id="tab-aus"></section>
     </div>
   </main>
 </div>
@@ -723,7 +733,7 @@ function tabMass(R, S) {
         + `<button class="knopf" data-act="keine">Keine umsetzen</button>`
         + `<button class="knopf" data-act="export">Zurück auf Export-Stand</button>`
         + `<button class="knopf" data-act="neu">+ Massnahme hinzufügen</button>`
-        + `<label class="knopf">Massnahmen laden (CSV)<input type="file" id="massLaden" accept=".csv,text/csv" style="display:none"></label>`
+        + `<label class="knopf primaer">Massnahmen laden (CSV)<input type="file" id="massLaden" accept=".csv,text/csv" style="display:none"></label>`
         + `<button class="knopf primaer" data-act="csv">Massnahmen als CSV speichern</button></div>`;
   html += `<div class="tabellenbox"><table class="mass"><tr>`
         + ["Umsetzen", "Quelle", "Nr.", "Massnahme", "Kategorie", "Paket", "Start", "Ende", "Investition [CHF]",
@@ -779,6 +789,35 @@ function tabMass(R, S) {
   return html;
 }
 
+function tabAus(R, info, S) {
+  const mj = info.monitoringjahr;
+  if (mj == null) return `<p class="klein">Für die Auswertung ist ein Monitoringjahr nötig. Bitte den ZVM-Export laden.</p>`;
+  const co2Kg = summe(S.rows, "co2", mj);
+  const gevKwh = summe(S.rows, "energie", mj);
+  const co2Pct = S.co2Basis ? 100 * co2Kg / S.co2Basis : NaN;
+  const gevPct = S.gevBasis ? 100 * gevKwh / S.gevBasis : NaN;
+  const anzahl = S.rows.filter(r => r.umsetzen && r.spezial === "nein" && Number.isFinite(r.start) && r.start <= mj).length;
+  // Erreicht laut Ist-Werten des Monitorings (Effizienz in % wird in Einsparung umgerechnet)
+  const co2Ist = Number.isFinite(info.co2_ist) ? S.co2Basis * (1 - info.co2_ist / 100) : NaN;
+  const gevIst = Number.isFinite(info.gev_ist) && info.gev_ist > 0 ? S.gevBasis - S.gevBasis * 100 / info.gev_ist : NaN;
+  return `
+    <h2>Auswertung bis Monitoringjahr ${mj}</h2>
+    <p class="klein">Interne Auswertung der hochgeladenen Monitoringdaten. Sie ist keine amtliche Bescheinigung und kein Zertifikat. `
+    + `Berücksichtigt werden umgesetzte Massnahmen mit Startjahr bis ${mj}, ohne spezielle Massnahmen.</p>
+    <table class="daten">
+      <tr><th>Kennzahl</th><th>Wert</th><th>Anteil am Ausgangswert</th></tr>
+      <tr><td>CO2-Einsparung laut Ist-Werten</td><td>${fmt(co2Ist / 1000, 1, " tCO2eq")}</td><td>${fmt(100 * co2Ist / S.co2Basis, 2, " %")}</td></tr>
+      <tr><td>Energieeinsparung laut Ist-Werten</td><td>${fmt(gevIst / 1000, 1, " MWh")}</td><td>${fmt(100 * gevIst / S.gevBasis, 2, " %")}</td></tr>
+      <tr><td>Treibhausgaseffizienz (Ist)</td><td>${fmt(info.co2_ist, 2, " %")}</td><td>-</td></tr>
+      <tr><td>Gesamtenergieeffizienz (Ist)</td><td>${fmt(info.gev_ist, 2, " %")}</td><td>-</td></tr>
+      <tr><td>Wirkung laut Massnahmenauswahl je Jahr (CO2)</td><td>${fmt(co2Kg / 1000, 1, " tCO2eq")}</td><td>${fmt(co2Pct, 2, " %")}</td></tr>
+      <tr><td>Wirkung laut Massnahmenauswahl je Jahr (Energie)</td><td>${fmt(gevKwh / 1000, 1, " MWh")}</td><td>${fmt(gevPct, 2, " %")}</td></tr>
+      <tr><td>Anrechenbare Massnahmen</td><td>${anzahl}</td><td>-</td></tr>
+    </table>
+    <p class="klein">Ausgangswerte: CO2 ${fmt(S.co2Basis, 0, " kgCO2")}, Energie ${fmt(S.gevBasis, 0, " kWh")}. `
+    + `Stand der Auswertung: ${new Date().toLocaleDateString("de-CH")}.</p>
+    <div class="knoepfe"><button class="knopf" onclick="window.print()">Drucken oder als PDF speichern</button></div>`;
+}
 function tabBer(R, info, S) {
   const co2Tab = tabelleHtml(
     ["Zeitpunkt", "Stichjahr", "Kumulierte Wirkung [kgCO2]", "Geplant [%]", "Zielpfad [%]", "Mindestwert [%]",
@@ -906,6 +945,7 @@ function render() {
   $("tab-ueb").innerHTML = tabUeb(R, info, S);
   $("tab-mass").innerHTML = tabMass(R, S);
   $("tab-ber").innerHTML = tabBer(R, info, S);
+  $("tab-aus").innerHTML = tabAus(R, info, S);
   zeichneDiagramme();
   zeigeTab(aktivTab);
 }
