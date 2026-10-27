@@ -1,4 +1,4 @@
-<!doctype html>
+<!doctype html> // sigi sugu
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -231,9 +231,7 @@ function fmt(v, dec = 0, suffix = "") {
   return (v < 0 ? "-" : "") + gruppiert + (d ? "." + d : "") + suffix;
 }
 
-// ---------------------------------------------------------------------------
-// Export einlesen (ZVM-Export oder Zielvereinbarung)
-// ---------------------------------------------------------------------------
+//-------------------------------------------------------------------------
 function massnahmenZeilen(zeilen, mp) {
   let m = zeilen.map(z => {
     const spez = txt(get(z, mp.spezial)).toLowerCase();
@@ -704,7 +702,6 @@ function tabUeb(R, info, S) {
   html += kpi("Zielpfad Energie", erfuellt ? "Erfüllt" : "Verletzt",
               `max. ${R.gevStatus.max_folge} Jahre in Folge, ${R.gevStatus.anzahl} von ${LAUFZEIT} Jahren unter Zielpfad`,
               erfuellt ? FARB.ok : FARB.warn);
-  html += `<div class="abstand"></div>`;
   html += kpi("Massnahmen umgesetzt", String(R.umgAnzahl), "ohne spezielle Massnahmen");
   html += kpi("Anteil umgesetzt", fmt(len ? 100 * R.umgAnzahl / len : NaN, 0, " %"),
               `${R.umgAnzahl} von ${len} Massnahmen im Export`);
