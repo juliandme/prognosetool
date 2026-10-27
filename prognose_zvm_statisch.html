@@ -92,8 +92,8 @@ label.knopf { display: inline-block; margin: 0; font-size: inherit; line-height:
 <div class="app">
   <aside>
     <div class="marke">Prognose Zielpfad</div>
-    <label>Excel-Datei (ZVM-Export oder Zielvereinbarung)
-      <input type="file" id="datei" accept=".xlsx">
+    <label>Excel-Datei(en): ZVM-Export und/oder Zielvereinbarung
+      <input type="file" id="datei" accept=".xlsx" multiple>
     </label>
     <p class="klein">Die Datei wird nur in diesem Browser gelesen. Sie wird nicht hochgeladen.</p>
     <div id="einstellungen"></div>
@@ -1041,18 +1041,54 @@ async function massnahmenLadenEvent(input) {
   render();
 }
 
+// Mehrere Excel-Dateien: Massnahmen und Monitoringjahr aus dem ZVM-Export,
+// Ausgangswerte, Startjahr und Zielpfade aus der Zielvereinbarung.
+function kombiniere(ergebnisse) {
+  const mon = ergebnisse.filter(r => r.d.zvm);
+  const zv = ergebnisse.filter(r => !r.d.zvm);
+  if (mon.length > 1 || zv.length > 1) {
+    throw new Error("Bitte höchstens einen ZVM-Export und eine Zielvereinbarung gleichzeitig laden.");
+  }
+  if (!mon.length) return {d: zv[0].d, hinweis: ""};
+  if (!zv.length) return {d: mon[0].d, hinweis: ""};
+  const m = mon[0].d, z = zv[0].d;
+  const d = {
+    ...m,
+    info: {
+      ...m.info,
+      startjahr: z.info.startjahr, basis_co2: z.info.basis_co2, basis_gev: z.info.basis_gev,
+      zielvereinbarung: m.info.zielvereinbarung || z.info.zielvereinbarung,
+      unternehmen: m.info.unternehmen || z.info.unternehmen,
+    },
+    zielpfadCo2: z.zielpfadCo2, zielpfadGev: z.zielpfadGev,
+    blaetter: {...m.blaetter, ...z.blaetter},
+  };
+  return {d, hinweis: `Kombiniert: Massnahmen und Monitoringjahr aus ${mon[0].name}, `
+                     + `Ausgangswerte und Zielpfade aus ${zv[0].name}.`};
+}
+
 $("datei").addEventListener("change", async e => {
-  const f = e.target.files[0];
-  if (!f) return;
+  const dateien = [...e.target.files];
+  if (!dateien.length) return;
   if (typeof XLSX === "undefined") {
     $("meldung").innerHTML = `<div class="hinweis">Die Excel-Bibliothek konnte nicht geladen werden. `
                            + `Bitte die Internetverbindung prüfen.</div>`;
     return;
   }
   try {
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    S = neueEinstellungen(lade(bytes), f.name);
-    $("meldung").innerHTML = "";
+    const ergebnisse = [];
+    const fehler = [];
+    for (const f of dateien) {
+      try {
+        ergebnisse.push({name: f.name, d: lade(new Uint8Array(await f.arrayBuffer()))});
+      } catch (err) {
+        fehler.push(`${f.name}: ${err.message}`);
+      }
+    }
+    if (!ergebnisse.length) throw new Error(fehler.join(" "));
+    const {d, hinweis} = kombiniere(ergebnisse);
+    S = neueEinstellungen(d, dateien.map(f => f.name).join(" + "));
+    S.zusatz = [hinweis, ...fehler.map(x => `Nicht gelesen: ${x}`)].filter(Boolean).join(" ");
   } catch (err) {
     S = null;
     $("meldung").innerHTML = `<div class="hinweis">Die Datei konnte nicht gelesen werden: ${esc(err.message)}</div>`;
