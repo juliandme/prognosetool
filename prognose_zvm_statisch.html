@@ -80,9 +80,13 @@ label.knopf { display: inline-block; margin: 0; font-size: inherit; line-height:
           box-shadow: 0 1px 3px rgba(15,23,42,.08); }
 .metrik .lab { font-size: .74rem; color: #64748B; text-transform: uppercase; }
 .metrik .val { font-size: 1.3rem; font-weight: 700; }
+.disclaimer { margin: 28px 0 8px; padding: 12px 16px; background: #F8FAFC; border: 1px solid #CBD5E1;
+              border-radius: 12px; color: #475569; font-size: .8rem; line-height: 1.5; }
+.disclaimer strong { color: #0F172A; }
 @media print {
   body * { visibility: hidden; }
   #tab-aus, #tab-aus * { visibility: visible; }
+  .disclaimer, .disclaimer * { visibility: visible; }
   #tab-aus { position: absolute; left: 0; top: 0; width: 100%; }
   #tab-aus .knoepfe { display: none; }
 }
@@ -119,6 +123,12 @@ label.knopf { display: inline-block; margin: 0; font-size: inherit; line-height:
       <section class="tab" id="tab-ber"></section>
       <section class="tab" id="tab-aus"></section>
     </div>
+    <footer class="disclaimer">
+      <strong>Hinweis:</strong> Dieses Werkzeug ist nicht rechtskräftig und ersetzt keine verbindliche Berechnung oder Beratung.
+      Alle Ergebnisse sind unverbindlich und ohne Gewähr.
+      Das Werkzeug ist Eigentum der DM Energieberatung AG. Eine Weitergabe, Vervielfältigung oder Nutzung ausserhalb der
+      Organisation bedarf der Zustimmung der DM Energieberatung AG.
+    </footer>
   </main>
 </div>
 
