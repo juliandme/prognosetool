@@ -138,16 +138,16 @@ label.knopf { display: inline-block; margin: 0; font-size: inherit; line-height:
 // Grundeinstellungen (Werte aus der Prognosedatei V2.1)
 // ---------------------------------------------------------------------------
 const LAUFZEIT = 10, MAX_FOLGEJAHRE = 2, MAX_ANTEIL_JAHRE = 0.5, DEFAULT_START = 2024;
-const DEFAULT_CO2_BASIS = 902543.03, DEFAULT_GEV_BASIS = 11988202.0;
+const DEFAULT_CO2_BASIS = 100000, DEFAULT_GEV_BASIS = 1000000.0;
 const DEFAULT_MIN_START = 100.0, DEFAULT_MIN_REDUKTION = 2.25, DEFAULT_PREIS = 125.0, DEFAULT_ZP_START = 100.0;
 const MIN_AB_JAHR = 2025;
 const DEFAULT_ZERT_PREIS = 100.0;   // CHF pro tCO2eq (Zertifikat)
 const FREIBETRAG_ANTEIL = 0.025;    // Zertifikate bis 2,5 % der Emissionen 2025 bis 2030
 const SANKTION_JAHR = 2030;         // Stichjahr der Ziellücke
 const DEFAULT_ZP_CO2 = {2024: 99.9, 2025: 99.8, 2026: 99.7, 2027: 99.6, 2028: 99.5,
-                        2029: 97.93, 2030: 96.36, 2031: 94.79, 2032: 93.22, 2033: 91.65};
+                        2029: 99.4, 2030: 99.3, 2031: 99.2, 2032: 99.1, 2033: 99.0};
 const DEFAULT_ZP_GEV = {2024: 100.2, 2025: 100.4, 2026: 100.6, 2027: 100.8, 2028: 101.0,
-                        2029: 102.27, 2030: 103.54, 2031: 104.81, 2032: 106.08, 2033: 107.36};
+                        2029: 101.2, 2030: 102.4, 2031: 102.6, 2032: 102.8, 2033: 103.0};
 
 // Spaltenzuordnung: wie im Python-Skript (ZVM-Export und Zielvereinbarung)
 const MASS_SPEC = {
